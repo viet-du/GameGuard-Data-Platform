@@ -49,6 +49,8 @@ not only gameplay statistics.
 
 ## 3. High-Level Architecture
 
+![GameGuard end-to-end architecture](<image-end-end/end-to-end(artrituech).png>)
+
 ```
 GAME CLIENT / GAME SERVER
         │
