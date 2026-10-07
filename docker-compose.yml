@@ -1,0 +1,594 @@
+# GameGuard Data Platform
+
+# Note: `version` is obsolete in Compose v2+ and is ignored. Removed.
+
+networks:
+  gameguard-net:
+    driver: bridge
+
+volumes:
+  zookeeper_data:
+  kafka_data:
+  postgres_data:
+  clickhouse_data:
+  minio_data:
+  spark_data:
+  redis_data:
+  airflow_logs:
+  prometheus_data:
+  grafana_data:
+
+services:
+  # ── Kafka (KRaft mode — no Zookeeper) ───────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: gameguard-kafka
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "9092:9092"
+      - "9101:9101"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9101,EXTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9101
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+    networks:
+      - gameguard-net
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: gameguard-kafka-init
+    # No depends_on: kafka-init only writes to the kafka_data volume,
+    # it does not need the kafka broker to be running first.
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      "
+      /bin/kafka-storage random-uuid > /tmp/cluster.id
+      /bin/kafka-storage format -t $$(cat /tmp/cluster.id) -c /etc/kafka/kraft/server.properties --ignore-formatted
+      "
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9101
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9101
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - gameguard-net
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.5.0
+    container_name: gameguard-schema-registry
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC: _schema_registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+    networks:
+      - gameguard-net
+
+  # ── Object Storage (MinIO — R2 stand-in) ─────────────────────────────────────
+  # The official minio/minio image was withdrawn from Docker Hub in late
+  # 2025 (404) and Quay.io mirrors are rate-limited (401 UNAUTHORIZED) for
+  # anonymous pulls. Use the community-maintained coollabsio/minio mirror
+  # which builds from upstream MinIO sources and tracks new releases.
+  # Reference: https://github.com/minio/minio/issues/21647
+  minio:
+    image: ghcr.io/coollabsio/minio:latest
+    container_name: gameguard-minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_SITE_NAME: gameguard
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gameguard-net
+
+  # ── Databases ────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: gameguard-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: gameguard_gold
+      POSTGRES_USER: gameguard
+      POSTGRES_PASSWORD: gameguard123
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gameguard -d gameguard_gold"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gameguard-net
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:23.8-alpine
+    container_name: gameguard-clickhouse
+    ports:
+      - "8123:8123"
+      # ClickHouse native protocol (9000 internal) — host port remapped to 9002
+      # to avoid clash with MinIO's S3 API (9000). Internal services connect
+      # via clickhouse:9000 inside the compose network, not the host port.
+      - "9002:9000"
+    environment:
+      CLICKHOUSE_DB: gameguard_olap
+      CLICKHOUSE_USER: gameguard
+      CLICKHOUSE_PASSWORD: gameguard123
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./infra/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - gameguard-net
+
+  # ── Cache ────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: gameguard-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - gameguard-net
+
+  # ── Orchestration ─────────────────────────────────────────────────────────────
+
+  # One-shot init container that runs `airflow db migrate` so the webserver,
+  # scheduler, and worker don't fail with "You need to initialize the database".
+  airflow-init:
+    image: apache/airflow:2.8.1-python3.11
+    container_name: gameguard-airflow-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://gameguard:gameguard123@postgres:5432/gameguard_gold
+      AIRFLOW__CELERY__RESULT_BACKEND: redis://:@redis:6379/1
+      AIRFLOW__CELERY__BROKER_URL: redis://:@redis:6379/0
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW_UID: "0"
+    volumes:
+      - ./services/orchestration/dags:/opt/airflow/dags:ro
+      - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - airflow_logs:/opt/airflow/logs
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        echo "Running airflow db migrate..."
+        airflow db migrate
+        echo "Creating default admin user (idempotent)..."
+        airflow users create \
+          --username admin \
+          --firstname Admin \
+          --lastname Admin \
+          --role Admin \
+          --email admin@example.com \
+          --password admin || true
+        echo "airflow init done."
+    networks:
+      - gameguard-net
+
+  airflow-webserver:
+    image: apache/airflow:2.8.1-python3.11
+    container_name: gameguard-airflow-webserver
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://gameguard:gameguard123@postgres:5432/gameguard_gold
+      AIRFLOW__CELERY__RESULT_BACKEND: redis://:@redis:6379/1
+      AIRFLOW__CELERY__BROKER_URL: redis://:@redis:6379/0
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__API__AUTH_MANAGERS: airflow.api.auth.backend.basic_auth
+      AIRFLOW_UID: "0"
+    volumes:
+      - ./services/orchestration/dags:/opt/airflow/dags:ro
+      - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - airflow_logs:/opt/airflow/logs
+    command: webserver
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks:
+      - gameguard-net
+
+  airflow-scheduler:
+    image: apache/airflow:2.8.1-python3.11
+    container_name: gameguard-airflow-scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      airflow-webserver:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://gameguard:gameguard123@postgres:5432/gameguard_gold
+      AIRFLOW__CELERY__RESULT_BACKEND: redis://:@redis:6379/1
+      AIRFLOW__CELERY__BROKER_URL: redis://:@redis:6379/0
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW_UID: "0"
+    volumes:
+      - ./services/orchestration/dags:/opt/airflow/dags:ro
+      - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - airflow_logs:/opt/airflow/logs
+    command: scheduler
+    networks:
+      - gameguard-net
+
+  airflow-worker:
+    image: apache/airflow:2.8.1-python3.11
+    container_name: gameguard-airflow-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://gameguard:gameguard123@postgres:5432/gameguard_gold
+      AIRFLOW__CELERY__RESULT_BACKEND: redis://:@redis:6379/1
+      AIRFLOW__CELERY__BROKER_URL: redis://:@redis:6379/0
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW_UID: "0"
+    volumes:
+      - ./services/orchestration/dags:/opt/airflow/dags:ro
+      - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - airflow_logs:/opt/airflow/logs
+    command: celery worker
+    networks:
+      - gameguard-net
+
+  # ── Spark ─────────────────────────────────────────────────────────────────────
+  spark-master:
+    # Use official apache/spark image — bitnami/spark is no longer maintained
+    # on Docker Hub (pulls fail with "not found").
+    image: apache/spark:3.5.0
+    container_name: gameguard-spark-master
+    ports:
+      # Spark Master web UI (8080 internal) — host port remapped to 8085
+      # to avoid clash with Airflow webserver (8080). Internal services use
+      # spark-master:8080 via SPARK_MASTER_WEBUI_URL inside the network.
+      - "8085:8080"
+      - "7077:7077"
+    environment:
+      SPARK_MODE: master
+      SPARK_RPC_AUTHENTICATION_ENABLED: "no"
+      SPARK_RPC_ENCRYPTION_ENABLED: "no"
+      SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
+      SPARK_SSL_ENABLED: "no"
+    volumes:
+      - spark_data:/bitnami/spark
+      - ./services:/opt/services:ro
+      - ./shared:/opt/shared:ro
+    networks:
+      - gameguard-net
+
+  spark-worker:
+    # Use official apache/spark image — bitnami/spark is no longer maintained
+    # on Docker Hub (pulls fail with "not found").
+    image: apache/spark:3.5.0
+    container_name: gameguard-spark-worker
+    depends_on:
+      - spark-master
+    environment:
+      SPARK_MODE: worker
+      SPARK_MASTER_URL: spark://spark-master:7077
+      SPARK_WORKER_MEMORY: 2G
+      SPARK_WORKER_CORES: 2
+      SPARK_RPC_AUTHENTICATION_ENABLED: "no"
+      SPARK_RPC_ENCRYPTION_ENABLED: "no"
+      SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
+      SPARK_SSL_ENABLED: "no"
+    volumes:
+      - spark_data:/bitnami/spark
+      - ./services:/opt/services:ro
+      - ./shared:/opt/shared:ro
+    networks:
+      - gameguard-net
+
+  # ── Observability ────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: gameguard-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    networks:
+      - gameguard-net
+
+  grafana:
+    image: grafana/grafana:10.2.2
+    container_name: gameguard-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin123
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ALERTING_ENABLED: "true"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./infra/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - gameguard-net
+
+  # ── Application Services ──────────────────────────────────────────────────────
+  event-collector:
+    build:
+      context: .
+      dockerfile: services/event_collector/Dockerfile
+    container_name: gameguard-event-collector
+    ports:
+      - "8000:8000"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: gameguard_gold
+      POSTGRES_USER: gameguard
+      POSTGRES_PASSWORD: gameguard123
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: gameguard-bronze
+      LOG_LEVEL: INFO
+      WORKERS: 4
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gameguard-net
+
+  synthetic-generator:
+    build:
+      context: .
+      dockerfile: services/synthetic_generator/Dockerfile
+    container_name: gameguard-synthetic-generator
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TARGET_SCALE: "1m"
+      EMIT_RATE: "1000"
+      KAFKA_TOPIC: game.events.raw
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - gameguard-net
+
+  bronze-ingest:
+    build:
+      context: .
+      dockerfile: services/bronze_ingest/Dockerfile
+    container_name: gameguard-bronze-ingest
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: game.events.raw
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: gameguard-bronze
+      SPARK_MASTER: spark://spark-master:7077
+    depends_on:
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - gameguard-net
+
+  silver-transform:
+    build:
+      context: .
+      dockerfile: services/silver_transform/Dockerfile
+    container_name: gameguard-silver-transform
+    environment:
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      BRONZE_BUCKET: gameguard-bronze
+      SILVER_BUCKET: gameguard-silver
+      SPARK_MASTER: spark://spark-master:7077
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - gameguard-net
+
+  gold-model:
+    build:
+      context: .
+      dockerfile: services/gold_model/Dockerfile
+    container_name: gameguard-gold-model
+    environment:
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      SILVER_BUCKET: gameguard-silver
+      GOLD_BUCKET: gameguard-gold
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: gameguard_gold
+      POSTGRES_USER: gameguard
+      POSTGRES_PASSWORD: gameguard123
+      SPARK_MASTER: spark://spark-master:7077
+    depends_on:
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - gameguard-net
+
+  detection-engine:
+    build:
+      context: .
+      dockerfile: services/detection_engine/Dockerfile
+    container_name: gameguard-detection-engine
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_INPUT_TOPIC: game.events.combat
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_DB: gameguard_olap
+      CLICKHOUSE_USER: gameguard
+      CLICKHOUSE_PASSWORD: gameguard123
+      SPARK_MASTER: spark://spark-master:7077
+    depends_on:
+      kafka:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    networks:
+      - gameguard-net
+
+  case-management:
+    build:
+      context: .
+      dockerfile: services/case_management/Dockerfile
+    container_name: gameguard-case-management
+    ports:
+      - "8001:8001"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: gameguard_gold
+      POSTGRES_USER: gameguard
+      POSTGRES_PASSWORD: gameguard123
+      LOG_LEVEL: INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gameguard-net
+
+  observability:
+    build:
+      context: .
+      dockerfile: services/observability/Dockerfile
+    container_name: gameguard-observability
+    ports:
+      - "8002:8002"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: gameguard_gold
+      POSTGRES_USER: gameguard
+      POSTGRES_PASSWORD: gameguard123
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_DB: gameguard_olap
+      CLICKHOUSE_USER: gameguard
+      CLICKHOUSE_PASSWORD: gameguard123
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gameguard-net

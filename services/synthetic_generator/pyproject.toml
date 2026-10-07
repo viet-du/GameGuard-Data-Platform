@@ -1,0 +1,27 @@
+[project]
+name = "synthetic-generator"
+version = "0.1.0"
+description = "Synthetic game telemetry generator"
+requires-python = ">=3.11,<4"
+dependencies = [
+    "pydantic>=2.5.0",
+    "python-dotenv>=1.0.0",
+    "kafka-python-ng>=2.2.0",
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "structlog>=24.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.1.0",
+]
+
+[project.scripts]
+gg-gen = "generator.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

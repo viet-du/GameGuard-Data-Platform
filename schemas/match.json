@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://gameguard.io/schemas/match.json",
+  "title": "Match Event Payload",
+  "description": "Payload schema for match lifecycle events",
+  "type": "object",
+  "required": ["match_subtype"],
+  "properties": {
+    "match_subtype": {
+      "type": "string",
+      "enum": ["match_start", "player_joined", "match_end", "disconnect"],
+      "description": "Specific match lifecycle event"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["tdm", "ffa", "rank", "custom", "survival"],
+      "description": "Game mode"
+    },
+    "map": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Map name"
+    },
+    "max_players": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 128,
+      "description": "Maximum players allowed"
+    },
+    "duration_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Match duration in seconds"
+    },
+    "winner_team": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "Winning team identifier"
+    }
+  }
+}

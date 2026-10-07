@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://gameguard.io/schemas/case.json",
+  "title": "Investigation Case",
+  "description": "Schema for an investigation case in the case management system",
+  "type": "object",
+  "required": [
+    "case_id",
+    "player_id",
+    "created_at",
+    "risk_score",
+    "risk_level",
+    "detector_version",
+    "feature_version",
+    "review_status"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "pattern": "^case_[a-zA-Z0-9_-]+$",
+      "description": "Unique case identifier"
+    },
+    "player_id": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Player under investigation"
+    },
+    "match_id": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Primary match associated with the case"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the case was created"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the case was last updated"
+    },
+    "risk_score": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "description": "Composite risk score (0.0 - 1.0)"
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": ["NORMAL", "REVIEW", "HIGH_RISK"],
+      "description": "Risk classification"
+    },
+    "detector_version": {
+      "type": "string",
+      "description": "Version of the detection pipeline that generated this case"
+    },
+    "feature_version": {
+      "type": "string",
+      "description": "Version of the feature pipeline used"
+    },
+    "top_signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "signal_name": { "type": "string" },
+          "signal_value": { "type": "number" },
+          "threshold": { "type": "number" },
+          "contribution": { "type": "number" }
+        }
+      },
+      "description": "Top contributing anomaly signals"
+    },
+    "historical_context": {
+      "type": "object",
+      "description": "Historical player context for the reviewer"
+    },
+    "related_reports": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Player report IDs related to this case"
+    },
+    "review_status": {
+      "type": "string",
+      "enum": [
+        "DETECTED",
+        "TRIAGED",
+        "FALSE_POSITIVE",
+        "NEEDS_REVIEW",
+        "CONFIRMED_ABNORMAL",
+        "DISMISSED"
+      ],
+      "description": "Current status in the review lifecycle"
+    },
+    "reviewer_id": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Reviewer who handled this case"
+    },
+    "reviewer_label": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Reviewer's disposition label"
+    },
+    "reviewed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the case was reviewed"
+    },
+    "evidence_package": {
+      "type": "object",
+      "description": "Structured evidence for the reviewer"
+    }
+  }
+}

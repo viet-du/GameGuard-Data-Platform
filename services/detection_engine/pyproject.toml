@@ -1,0 +1,16 @@
+[project]
+name = "detection-engine"
+version = "0.1.0"
+description = "Anomaly detection engine for game telemetry"
+requires-python = ">=3.11,<4"
+dependencies = [
+    "pyspark>=3.5.0,<3.6",
+    "kafka-python-ng>=2.2.0",
+    "numpy>=1.26.0",
+    "scikit-learn>=1.4.0",
+    "python-dotenv>=1.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

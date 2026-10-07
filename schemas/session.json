@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://gameguard.io/schemas/session.json",
+  "title": "Session Event Payload",
+  "description": "Payload schema for session lifecycle events",
+  "type": "object",
+  "required": ["session_subtype"],
+  "properties": {
+    "session_subtype": {
+      "type": "string",
+      "enum": ["login", "logout", "session_start", "session_end"],
+      "description": "Specific session lifecycle event"
+    },
+    "session_id": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Unique session identifier"
+    },
+    "region": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "Player's region"
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["PC", "console", "mobile"],
+      "description": "Platform type"
+    },
+    "ip_address": {
+      "type": "string",
+      "format": "ipv4",
+      "description": "Client IP (for technical context only)"
+    },
+    "disconnect_reason": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Reason for disconnect (if applicable)"
+    }
+  }
+}

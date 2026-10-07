@@ -1,0 +1,19 @@
+[project]
+name = "observability"
+version = "0.1.0"
+description = "Observability API for pipeline metrics"
+requires-python = ">=3.11,<4"
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn>=0.27.0",
+    "pydantic>=2.5.0",
+    "psycopg2-binary>=2.9.9",
+    "clickhouse-driver>=0.2.6",
+    "redis>=5.0.0",
+    "python-dotenv>=1.0.0",
+    "prometheus-client>=0.19.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

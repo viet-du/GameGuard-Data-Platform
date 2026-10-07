@@ -1,0 +1,85 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://gameguard.io/schemas/event_v2.json",
+  "title": "GameGuard Event Contract v2",
+  "description": "Canonical event contract for all game telemetry events. All fields are required unless marked optional.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "player_id",
+    "match_id",
+    "event_time",
+    "ingestion_time",
+    "game_version",
+    "server_id",
+    "payload"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "pattern": "^evt_[a-zA-Z0-9_-]+$",
+      "minLength": 8,
+      "maxLength": 128,
+      "description": "Unique identifier for the event. Format: evt_<uuid>"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "session",
+        "match",
+        "combat",
+        "movement",
+        "economy",
+        "system",
+        "report"
+      ],
+      "description": "High-level event domain"
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "description": "Schema version for routing and backward compatibility"
+    },
+    "player_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Player identifier"
+    },
+    "match_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Match session identifier"
+    },
+    "event_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the event occurred in the game (UTC)"
+    },
+    "ingestion_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the event was received by the platform"
+    },
+    "game_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+.*$",
+      "description": "Semantic version of the game client"
+    },
+    "server_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Server that processed the event"
+    },
+    "payload": {
+      "type": "object",
+      "description": "Event-specific data. Structure varies by event_subtype."
+    }
+  }
+}

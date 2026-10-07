@@ -1,0 +1,74 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+venv/
+.venv/
+ENV/
+env/
+.env
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Python
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+*.manifest
+
+# Logs
+*.log
+logs/
+
+# Data
+*.parquet
+*.csv
+*.json
+!schemas/*.json
+!infra/grafana/dashboards/*.json
+!.claude/settings.json
+!.gemini/settings.json
+data/
+warehouse/
+bronze/
+silver/
+gold/
+**/quarantine/
+**/output/
+
+# Spark
+spark-warehouse/
+metastore_db/
+derby.log
+.ipynb_checkpoints/
+
+# Airflow
+airflow.db
+airflow.cfg
+unittests.cfg
+*.j2
+
+# Docker
+
+# Secrets — NEVER commit real .env
+.env
+secrets/
+
+# Documentation artifacts
+site/
+_build/
+docs/_build/
+
+# Benchmark results
+benchmark_results/
+*.benchmark

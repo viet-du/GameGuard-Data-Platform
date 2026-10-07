@@ -1,0 +1,51 @@
+# Prometheus scrape configuration for GameGuard Data Platform
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Kafka metrics
+  - job_name: 'kafka'
+    static_configs:
+      - targets: ['kafka:9092']
+    metrics_path: /metrics
+
+  # PostgreSQL
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres:5432']
+
+  # ClickHouse
+  - job_name: 'clickhouse'
+    static_configs:
+      - targets: ['clickhouse:8123']
+
+  # Event Collector API
+  - job_name: 'event-collector'
+    static_configs:
+      - targets: ['event-collector:8000']
+
+  # Case Management API
+  - job_name: 'case-management'
+    static_configs:
+      - targets: ['case-management:8001']
+
+  # Observability API
+  - job_name: 'observability'
+    static_configs:
+      - targets: ['observability:8002']
+
+  # Spark
+  - job_name: 'spark-master'
+    static_configs:
+      - targets: ['spark-master:8080']
+
+  # MinIO
+  - job_name: 'minio'
+    static_configs:
+      - targets: ['minio:9000']
