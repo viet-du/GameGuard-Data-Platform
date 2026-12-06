@@ -17,6 +17,7 @@ for human investigation.
 - [Tổng quan dự án](docs/project_overview.md) — bài toán, vai trò từng tool, mục tiêu, test
 - [Benchmark & đánh giá chất lượng phát hiện](docs/benchmark_results.md) — throughput, latency, storage, precision/recall/FPR
 - [Đánh giá detection (chi tiết)](docs/detection_evaluation.md) — confusion matrix, đường cong ngưỡng, phân tích cohort
+- [Spec vẽ sơ đồ end-to-end](docs/architecture_diagram_spec.md) — đầy đủ node/cạnh/màu/ngưỡng để tự thiết kế & vẽ sơ đồ riêng
 
 ---
 
@@ -76,6 +77,11 @@ not only gameplay statistics.
 
 > 📐 Bản vector (sắc nét, tự do zoom): [`image-end-end/end-to-end.svg`](<image-end-end/end-to-end.svg>)
 > Sinh lại bằng `python3 scripts/generate_architecture_diagram.py`
+>
+> 🎨 **Muốn tự thiết kế & vẽ lại sơ đồ?** Xem
+> [`docs/architecture_diagram_spec.md`](docs/architecture_diagram_spec.md) — file spec
+> đầy đủ 26 node, 29 cạnh, bảng màu, ngưỡng detector, cấu trúc bảng, state machine
+> và 6 biến thể sơ đồ để dùng.
 
 <details>
 <summary><b>Luồng dữ liệu dạng text (ASCII)</b></summary>
@@ -1012,7 +1018,10 @@ PHASE I  Production engineering → Tests → Observability → Benchmark → Do
 | Workflow & DAGs | [`docs/workflow.md`](docs/workflow.md) |
 | Coding convention | [`docs/coding_convention.md`](docs/coding_convention.md) |
 | Ops runbook | [`docs/runbook.md`](docs/runbook.md) |
-| Benchmark report template | [`docs/benchmark.md`](docs/benchmark.md) |
+| Benchmark methodology | [`docs/benchmark.md`](docs/benchmark.md) |
+| **Benchmark results + detection evaluation** | [`docs/benchmark_results.md`](docs/benchmark_results.md) |
+| **Detection quality report** | [`docs/detection_evaluation.md`](docs/detection_evaluation.md) |
+| **Spec vẽ sơ đồ end-to-end (node/cạnh/màu/ngưỡng)** | [`docs/architecture_diagram_spec.md`](docs/architecture_diagram_spec.md) |
 | **Implementation roadmap** | [`/PLAN.md`](../PLAN.md) |
 | **Change log** | [`/CHANGELOG.md`](../CHANGELOG.md) |
 
