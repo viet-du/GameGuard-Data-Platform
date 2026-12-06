@@ -1127,7 +1127,7 @@ Thêm badge số đo vào cạnh:
 | Service & port | `docker-compose.yml` |
 | Archetype synthetic | `services/synthetic_generator/generator/archetypes.py` |
 | Số đo benchmark | `docs/benchmark_results.md` |
-| Sơ đồ hiện tại (để đối chiếu) | `image-end-end/end-to-end.svg` |
+| Sơ đồ hiện tại (để đối chiếu) | `image-end-end/end-to-end(artrituech).png` · vector: `image-end-end/gameguard_end_to_end_flow.svg` |
 
 ---
 

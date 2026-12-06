@@ -14,13 +14,17 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-SVG="image-end-end/end-to-end.svg"
-PNG="image-end-end/end-to-end(artrituech).png"
+SVG="image-end-end/gameguard_end_to_end_flow.svg"
+PNG="image-end-end/gameguard_end_to_end_flow.png"
 SCALE=1
+FORCE=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --scale) SCALE="$2"; shift 2 ;;
+        --svg) SVG="$2"; shift 2 ;;
+        --out) PNG="$2"; shift 2 ;;
+        --force) FORCE=1; shift ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
 done
@@ -41,6 +45,15 @@ if [[ -z "$CHROME" ]]; then
     echo "✗ Không tìm thấy Chrome/Chromium để render SVG → PNG."
     echo "  Cài Chrome hoặc dùng công cụ khác, ví dụ:"
     echo "    rsvg-convert -o '$PNG' '$SVG'"
+    exit 1
+fi
+
+# ── Chống ghi đè sơ đồ chính trong README ─────────────────────────────────────
+MAIN_PNG="image-end-end/end-to-end(artrituech).png"
+if [[ "$PNG" == "$MAIN_PNG" && "$FORCE" != "1" ]]; then
+    echo "✗ '$PNG' là sơ đồ chính đang được nhúng trong README."
+    echo "  Nếu thực sự muốn ghi đè, chạy lại với --force."
+    echo "  Hoặc dùng --out <đường dẫn khác> để tạo bản riêng."
     exit 1
 fi
 

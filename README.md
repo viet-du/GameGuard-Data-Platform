@@ -75,8 +75,8 @@ not only gameplay statistics.
 
 ![GameGuard end-to-end architecture](<image-end-end/end-to-end(artrituech).png>)
 
-> 📐 Bản vector (sắc nét, tự do zoom): [`image-end-end/end-to-end.svg`](<image-end-end/end-to-end.svg>)
-> Sinh lại bằng `python3 scripts/generate_architecture_diagram.py`
+> 📐 Bản vector (sắc nét, tự do zoom, chỉnh sửa được):
+> [`image-end-end/gameguard_end_to_end_flow.svg`](<image-end-end/gameguard_end_to_end_flow.svg>)
 >
 > 🎨 **Muốn tự thiết kế & vẽ lại sơ đồ?** Xem
 > [`docs/architecture_diagram_spec.md`](docs/architecture_diagram_spec.md) — file spec

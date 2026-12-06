@@ -226,6 +226,12 @@ python3 scripts/evaluate_detection.py \
   --json-out reports/detection_eval.json \
   --markdown-out docs/detection_evaluation.md
 
-# 4. Vẽ lại sơ đồ kiến trúc
-python3 scripts/generate_architecture_diagram.py
+# 4. Vẽ lại sơ đồ kiến trúc (bản vector dự phòng)
+python3 scripts/generate_architecture_diagram.py --force
+bash scripts/render_diagram_png.sh
 ```
+
+> 📌 Sơ đồ chính đang nhúng trong README là
+> `image-end-end/end-to-end(artrituech).png` (bản vector tương ứng:
+> `image-end-end/gameguard_end_to_end_flow.svg`). Script ở bước 4 tạo bản
+> dự phòng — dùng `--out` nếu muốn xuất ra file khác.

@@ -323,13 +323,33 @@ def build_svg() -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sinh sơ đồ end-to-end GameGuard")
-    parser.add_argument("--out", default="image-end-end/end-to-end.svg",
-                        help="Đường dẫn file SVG đầu ra")
+    parser = argparse.ArgumentParser(
+        description="Sinh sơ đồ end-to-end GameGuard (bản dự phòng, layout lưới 4 cột)"
+    )
+    parser.add_argument(
+        "--out",
+        default="image-end-end/gameguard_end_to_end_flow.svg",
+        help=(
+            "Đường dẫn file SVG đầu ra. Mặc định ghi vào bản vector của sơ đồ "
+            "chính. Dùng --out để tạo bản riêng mà không ghi đè."
+        ),
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Ghi đè cả khi file đích đã tồn tại",
+    )
     args = parser.parse_args()
 
     out = Path(__file__).resolve().parent.parent / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
+
+    if out.exists() and not args.force:
+        print(f"⚠  Đã tồn tại: {out}")
+        print(f"   Dùng --force để ghi đè, hoặc --out <đường dẫn khác>.")
+        print(f"   (Sơ đồ chính trong README: image-end-end/end-to-end(artrituech).png)")
+        return
+
     out.write_text(build_svg(), encoding="utf-8")
     print(f"✓ Đã tạo: {out}  ({out.stat().st_size:,} bytes)")
 

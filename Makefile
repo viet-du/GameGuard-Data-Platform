@@ -146,10 +146,10 @@ eval-detection:
 		--markdown-out docs/detection_evaluation.md
 
 diagram:
-	@echo "Regenerating architecture diagram..."
-	python3 scripts/generate_architecture_diagram.py
+	@echo "Regenerating architecture diagram (vector fallback)..."
+	python3 scripts/generate_architecture_diagram.py --force
 	bash scripts/render_diagram_png.sh
-	@echo "✓ image-end-end/end-to-end.svg + end-to-end(artrituech).png"
+	@echo "✓ image-end-end/gameguard_end_to_end_flow.svg + .png"
 
 # ── Live interactive simulator ────────────────────────────────────────────────
 
