@@ -1,5 +1,9 @@
 # GameGuard Data Platform — Benchmark
 
+> 📊 **Số đo thực tế đã chạy:** [`docs/benchmark_results.md`](benchmark_results.md)
+> — throughput 392 events/sec, latency p95 2.7 ms, precision 0.865 / recall 1.000.
+> File này mô tả **methodology** (kế hoạch đo). File kia là **kết quả đo được**.
+
 ## Benchmark Methodology
 
 ### Scale Tiers
