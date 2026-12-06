@@ -15,6 +15,8 @@ for human investigation.
 📄 **Tài liệu:**
 - [Hướng dẫn sử dụng](docs/user_guide.md) — cài đặt, chạy thử, xử lý cảnh báo, phản hồi lại cho mô hình
 - [Tổng quan dự án](docs/project_overview.md) — bài toán, vai trò từng tool, mục tiêu, test
+- [Benchmark & đánh giá chất lượng phát hiện](docs/benchmark_results.md) — throughput, latency, storage, precision/recall/FPR
+- [Đánh giá detection (chi tiết)](docs/detection_evaluation.md) — confusion matrix, đường cong ngưỡng, phân tích cohort
 
 ---
 
@@ -31,6 +33,7 @@ for human investigation.
 | Boundary | Anomaly detection + case investigation; no cheat implementation |
 | **Toolchain** | Kafka · FastAPI · Spark (Streaming + Batch) · MinIO/S3 · PostgreSQL · ClickHouse · Airflow · IsolationForest · Redis · Prometheus/Grafana · Docker |
 | **Test status** | 103 unit test · 14 bài kiểm chứng hệ thống · DAG 9/9 task SUCCESS |
+| **Benchmark** | 392 events/sec ingestion · latency p95 2.7 ms · precision 0.86 / recall 1.00 (threshold 0.70) |
 
 ---
 
@@ -71,6 +74,12 @@ not only gameplay statistics.
 
 ![GameGuard end-to-end architecture](<image-end-end/end-to-end(artrituech).png>)
 
+> 📐 Bản vector (sắc nét, tự do zoom): [`image-end-end/end-to-end.svg`](<image-end-end/end-to-end.svg>)
+> Sinh lại bằng `python3 scripts/generate_architecture_diagram.py`
+
+<details>
+<summary><b>Luồng dữ liệu dạng text (ASCII)</b></summary>
+
 ```
 GAME CLIENT / GAME SERVER
         │
@@ -88,13 +97,10 @@ GAME CLIENT / GAME SERVER
    Spark Stream    Bronze / R2 (object storage)
         │             │
         ▼             ▼
-   Features        Spark ──► Silver ──► Gold
+  Anomaly Engine   Spark ──► Silver ──► Gold
         │             │             │
         ▼             ▼             ▼
-  Anomaly Engine   Validated    PG Warehouse + BI
-        │
-        ▼
-  Risk / alerts
+  Risk / alerts  Validated   PG Warehouse + BI
         │
         ▼
   ClickHouse ──► Grafana
@@ -102,6 +108,30 @@ GAME CLIENT / GAME SERVER
         ▼
   Case Management ──► Human Review ──► Label / Feedback ──► Model / Rule Update
 ```
+
+</details>
+
+### 3.0.1 Bốn nhánh xử lý song song
+
+Kiến trúc chia thành **4 nhánh** chạy song song trên cùng nguồn event, mỗi nhánh phục vụ một mục tiêu khác nhau:
+
+| Nhánh | Đường đi | Mục đích | Độ trễ |
+|-------|----------|----------|--------|
+| **Realtime** | Kafka → Spark Structured Streaming → detectors → `game.alerts` | Phát hiện nhanh, cảnh báo kịp thời | Giây |
+| **Data Lake** | Kafka → Bronze → Silver → Gold (MinIO + PostgreSQL) | Lưu bằng chứng bất biến, tính feature, tái chạy | Phút |
+| **Warehouse/OLAP** | Gold → PostgreSQL → ClickHouse | Truy vấn phân tích, dashboard, điều tra | Giây |
+| **Feedback loop** | Case → reviewer → `ml_feedback` → `retrain_model.py` | Mô hình học lại từ nhãn thật | Batch hằng ngày |
+
+### 3.0.2 Vòng đời điều tra (human-in-the-loop)
+
+```
+DETECTED → TRIAGED → CONFIRMED_ABNORMAL
+                     └→ FALSE_POSITIVE → ml_feedback (negative)
+                                        └→ retrain IsolationForest
+```
+
+Hệ thống **không tự kết luận** gian lận. `RiskScorer` chỉ xếp hạng điểm rủi ro
+0–1 kèm `top_signals` giải thích được; con người xác nhận thì mới đóng case.
 
 ### Architectural Principles
 
@@ -674,7 +704,29 @@ pytest services/detection_engine/tests/ -v   # chỉ detection + alerting
 - Game-version changes do not create uncontrolled false positives.
 - Evaluate precision, recall, FPR and investigation volume.
 
-### 14.5 Performance Tests (Benchmark)
+### 14.5 Performance Tests (Benchmark) — số đo thực tế
+
+> Chạy trên stack Docker thật, dữ liệu synthetic, máy dev.
+> Chi tiết & cách tái lập: [`docs/benchmark_results.md`](docs/benchmark_results.md)
+
+**Benchmark hiệu năng** (`bash scripts/benchmark.sh --events 10000 --concurrency 20`):
+
+| Chỉ số | Giá trị |
+|--------|---------|
+| Throughput ingestion | **392 events/sec** |
+| Accept rate | 100.00% (10.000/10.000) |
+| Latency p50 / p95 / p99 | 2.512 / 2.696 / 2.726 ms |
+| Storage Bronze / Silver / Gold | 32.3 MiB / 64.0 KiB / 167.1 MiB |
+| PostgreSQL `gameguard_gold` | 13 MB |
+
+**Đánh giá chất lượng phát hiện** (`python3 scripts/evaluate_detection.py`):
+
+| Metric | Threshold 0.60 (mặc định) | Threshold 0.70 (tối ưu) |
+|--------|--------------------------|--------------------------|
+| Precision | 0.7353 | **0.8646** |
+| Recall | **1.0000** | **1.0000** |
+| F1 | 0.8475 | **0.9274** |
+| FPR | 0.0900 | **0.0392** |
 
 | Scale | Goal |
 |---|---|

@@ -76,3 +76,5 @@ docs/_build/
 # Benchmark results
 benchmark_results/
 *.benchmark
+# Báo cáo đánh giá detection — commit để reviewer thấy số đo
+!reports/detection_eval.json

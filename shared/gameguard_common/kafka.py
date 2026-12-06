@@ -135,6 +135,97 @@ class KafkaClient:
             key=key,
         )
 
+    def send_batch(
+        self,
+        topic: str,
+        events: list[dict[str, Any]],
+        keys: Optional[list[Optional[str]]] = None,
+        timeout: float = 30.0,
+    ) -> int:
+        """
+        Gửi nhiều event tới một topic, chờ ack một lần cuối thay vì từng event.
+
+        `send_event` chặn (`future.get`) sau mỗi event — với batch lớn, thời gian
+        chờ nhân lên tuyến tính và trở thành bottleneck của API ingestion.
+        Hàm này enqueue tất cả event trước, rồi flush một lần để tận dụng
+        `linger_ms` + `batch_size` của producer.
+
+        Args:
+            topic: Target topic
+            events: Danh sách event (sẽ được JSON-serialize)
+            keys: Danh sách partition key, song độ dài với `events` (tuỳ chọn)
+            timeout: Thời gian chờ tối đa cho flush
+
+        Returns:
+            Số event đã gửi thành công. Event lỗi không làm fail cả batch.
+        """
+        if not events:
+            return 0
+
+        producer = self.get_producer()
+        futures = []
+        for idx, event in enumerate(events):
+            key = keys[idx] if keys is not None and idx < len(keys) else None
+            try:
+                futures.append(producer.send(topic=topic, value=event, key=key))
+            except Exception:
+                logger.warning("kafka_batch_send_enqueue_failed", topic=topic, index=idx)
+
+        if not futures:
+            return 0
+
+        producer.flush(timeout=timeout)
+
+        sent = 0
+        for future in futures:
+            try:
+                future.get(timeout=0)
+                sent += 1
+            except Exception:
+                # Event lỗi cục bộ — bỏ qua, batch vẫn thành công một phần
+                continue
+        return sent
+
+    def send_batch_multi_topic(
+        self,
+        items: list[tuple[str, dict[str, Any], Optional[str]]],
+        timeout: float = 30.0,
+    ) -> int:
+        """
+        Gửi nhiều event, mỗi event có topic riêng, chờ ack một lần cuối.
+
+        Args:
+            items: Danh sách (topic, event, key)
+            timeout: Thời gian chờ tối đa cho flush
+
+        Returns:
+            Số event đã gửi thành công.
+        """
+        if not items:
+            return 0
+
+        producer = self.get_producer()
+        futures = []
+        for topic, event, key in items:
+            try:
+                futures.append(producer.send(topic=topic, value=event, key=key))
+            except Exception:
+                logger.warning("kafka_batch_send_enqueue_failed", topic=topic)
+
+        if not futures:
+            return 0
+
+        producer.flush(timeout=timeout)
+
+        sent = 0
+        for future in futures:
+            try:
+                future.get(timeout=0)
+                sent += 1
+            except Exception:
+                continue
+        return sent
+
     # ── Consumer ──────────────────────────────────────────────────────────────
 
     def get_consumer(

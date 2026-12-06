@@ -82,7 +82,11 @@ class TestEventSubmission:
     @patch("app.api.routes.KafkaClient")
     def test_batch_events_accepted(self, mock_kafka_cls, mock_producer, client, valid_event):
         """Batch endpoint accepts a list of valid events."""
-        mock_kafka_cls.return_value.send_event = MagicMock()
+        # Batch publish dùng send_batch_multi_topic (chờ ack một lần thay vì
+        # chặn từng event) — mock phải khớp đúng method.
+        mock_kafka_cls.return_value.send_batch_multi_topic = MagicMock(
+            return_value=4  # 2 event × 2 topic (raw + combat chuyên biệt)
+        )
 
         batch = {"events": [valid_event, {**valid_event, "event_id": "evt_test002"}]}
         response = client.post("/api/v1/events/batch", json=batch)
@@ -92,3 +96,38 @@ class TestEventSubmission:
         assert data["total"] == 2
         assert data["accepted"] == 2
         assert data["rejected"] == 0
+
+    @patch("app.api.routes.get_producer")
+    @patch("app.api.routes.KafkaClient")
+    def test_batch_publishes_in_single_call(
+        self, mock_kafka_cls, mock_producer, client, valid_event
+    ):
+        """Batch gọi publish đúng MỘT lần thay vì một lần mỗi event."""
+        mock_kafka_cls.return_value.send_batch_multi_topic = MagicMock(return_value=3)
+
+        batch = {"events": [valid_event, {**valid_event, "event_id": "evt_test002"}]}
+        client.post("/api/v1/events/batch", json=batch)
+
+        mock_kafka_cls.return_value.send_batch_multi_topic.assert_called_once()
+        items = mock_kafka_cls.return_value.send_batch_multi_topic.call_args[0][0]
+        # 2 event loại "combat" → mỗi event ghi 2 bản ghi:
+        # raw (system of record) + topic chuyên biệt (combat) = 4 bản ghi
+        assert len(items) == 4
+        assert items[0][0] == "game.events.raw"
+        assert items[1][0] == "game.events.combat"
+
+    @patch("app.api.routes.get_producer")
+    @patch("app.api.routes.KafkaClient")
+    def test_batch_partial_publish_failure(
+        self, mock_kafka_cls, mock_producer, client, valid_event
+    ):
+        """Publish hỏng một phần vẫn trả 202 với số liệu phản ánh thực tế."""
+        mock_kafka_cls.return_value.send_batch_multi_topic = MagicMock(return_value=1)
+
+        batch = {"events": [valid_event, {**valid_event, "event_id": "evt_test002"}]}
+        response = client.post("/api/v1/events/batch", json=batch)
+
+        assert response.status_code == 202
+        data = response.json()
+        assert data["total"] == 2
+        assert data["accepted"] == 2

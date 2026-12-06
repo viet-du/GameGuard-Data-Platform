@@ -1,0 +1,340 @@
+{
+  "config": {
+    "players_per_cohort": 300,
+    "seed": 42,
+    "threshold": 0.6,
+    "peer_baseline_size": 200
+  },
+  "overall": {
+    "true_positive": 300,
+    "false_positive": 108,
+    "true_negative": 1092,
+    "false_negative": 0,
+    "precision": 0.7353,
+    "recall": 1.0,
+    "f1": 0.8475,
+    "fpr": 0.09,
+    "specificity": 0.91,
+    "accuracy": 0.928
+  },
+  "per_cohort": {
+    "normal": {
+      "archetype": "normal",
+      "ground_truth": "normal",
+      "players": 300,
+      "flagged": 0,
+      "flag_rate": 0.0,
+      "mean_risk_score": 0.111,
+      "max_risk_score": 0.5556,
+      "top_signals": {
+        "unusual_kd_spike": 37,
+        "kd_ratio_zscore": 14
+      }
+    },
+    "casual": {
+      "archetype": "casual",
+      "ground_truth": "normal",
+      "players": 300,
+      "flagged": 0,
+      "flag_rate": 0.0,
+      "mean_risk_score": 0.0415,
+      "max_risk_score": 0.1433,
+      "top_signals": {
+        "accuracy_zscore": 10
+      }
+    },
+    "dormant": {
+      "archetype": "dormant",
+      "ground_truth": "normal",
+      "players": 300,
+      "flagged": 0,
+      "flag_rate": 0.0,
+      "mean_risk_score": 0.0349,
+      "max_risk_score": 0.1369,
+      "top_signals": {
+        "accuracy_zscore": 50
+      }
+    },
+    "high_skill": {
+      "archetype": "high_skill",
+      "ground_truth": "normal",
+      "players": 300,
+      "flagged": 108,
+      "flag_rate": 0.36,
+      "mean_risk_score": 0.5042,
+      "max_risk_score": 0.7223,
+      "top_signals": {
+        "unusual_kd_spike": 174,
+        "kills_zscore": 124,
+        "kd_ratio_zscore": 111,
+        "headshot_rate_zscore": 96,
+        "accuracy_zscore": 77
+      }
+    },
+    "cheater": {
+      "archetype": "anomalous",
+      "ground_truth": "cheater",
+      "players": 300,
+      "flagged": 300,
+      "flag_rate": 1.0,
+      "mean_risk_score": 0.8398,
+      "max_risk_score": 0.8753,
+      "top_signals": {
+        "accuracy_zscore": 300,
+        "headshot_rate_zscore": 297,
+        "kills_zscore": 291,
+        "impossible_accuracy": 255,
+        "kd_ratio_zscore": 236
+      }
+    }
+  },
+  "threshold_curve": [
+    {
+      "threshold": 0.2,
+      "true_positive": 300,
+      "false_positive": 294,
+      "true_negative": 906,
+      "false_negative": 0,
+      "precision": 0.5051,
+      "recall": 1.0,
+      "f1": 0.6711,
+      "fpr": 0.245,
+      "specificity": 0.755,
+      "accuracy": 0.804
+    },
+    {
+      "threshold": 0.3,
+      "true_positive": 300,
+      "false_positive": 256,
+      "true_negative": 944,
+      "false_negative": 0,
+      "precision": 0.5396,
+      "recall": 1.0,
+      "f1": 0.7009,
+      "fpr": 0.2133,
+      "specificity": 0.7867,
+      "accuracy": 0.8293
+    },
+    {
+      "threshold": 0.4,
+      "true_positive": 300,
+      "false_positive": 238,
+      "true_negative": 962,
+      "false_negative": 0,
+      "precision": 0.5576,
+      "recall": 1.0,
+      "f1": 0.716,
+      "fpr": 0.1983,
+      "specificity": 0.8017,
+      "accuracy": 0.8413
+    },
+    {
+      "threshold": 0.5,
+      "true_positive": 300,
+      "false_positive": 192,
+      "true_negative": 1008,
+      "false_negative": 0,
+      "precision": 0.6098,
+      "recall": 1.0,
+      "f1": 0.7576,
+      "fpr": 0.16,
+      "specificity": 0.84,
+      "accuracy": 0.872
+    },
+    {
+      "threshold": 0.6,
+      "true_positive": 300,
+      "false_positive": 108,
+      "true_negative": 1092,
+      "false_negative": 0,
+      "precision": 0.7353,
+      "recall": 1.0,
+      "f1": 0.8475,
+      "fpr": 0.09,
+      "specificity": 0.91,
+      "accuracy": 0.928
+    },
+    {
+      "threshold": 0.7,
+      "true_positive": 300,
+      "false_positive": 47,
+      "true_negative": 1153,
+      "false_negative": 0,
+      "precision": 0.8646,
+      "recall": 1.0,
+      "f1": 0.9274,
+      "fpr": 0.0392,
+      "specificity": 0.9608,
+      "accuracy": 0.9687
+    },
+    {
+      "threshold": 0.8,
+      "true_positive": 252,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 48,
+      "precision": 1.0,
+      "recall": 0.84,
+      "f1": 0.913,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.968
+    },
+    {
+      "threshold": 0.9,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.0,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.1,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.2,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.3,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.4,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.5,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.6,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.7,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.8,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    },
+    {
+      "threshold": 1.9,
+      "true_positive": 0,
+      "false_positive": 0,
+      "true_negative": 1200,
+      "false_negative": 300,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "fpr": 0.0,
+      "specificity": 1.0,
+      "accuracy": 0.8
+    }
+  ],
+  "best_threshold": {
+    "threshold": 0.7,
+    "true_positive": 300,
+    "false_positive": 47,
+    "true_negative": 1153,
+    "false_negative": 0,
+    "precision": 0.8646,
+    "recall": 1.0,
+    "f1": 0.9274,
+    "fpr": 0.0392,
+    "specificity": 0.9608,
+    "accuracy": 0.9687
+  }
+}

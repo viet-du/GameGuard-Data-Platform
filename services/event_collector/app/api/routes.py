@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, HTTPException, status, Body, Header
 from pydantic import BaseModel, Field, field_validator
@@ -190,8 +190,14 @@ async def submit_batch(
     topics: dict[str, int] = {}
 
     try:
-        producer = get_producer()
+        get_producer()  # khởi tạo producer trước khi build payload
         kafka_client = KafkaClient()
+
+        # Gom toàn bộ event vào một danh sách rồi publish một lần.
+        # `send_event` chặn chờ ack từng event → tuyến tính theo số event,
+        # làm nghẽn API ingestion. Batch publish chờ ack một lần cuối.
+        pending: list[tuple[str, dict[str, Any], Optional[str]]] = []
+        event_types: list[str] = []
 
         for event in batch.events:
             try:
@@ -209,19 +215,30 @@ async def submit_batch(
                 }
                 topic = TOPIC_MAP.get(event.event_type, RAW_TOPIC)
 
-                kafka_client.send_event(RAW_TOPIC, kafka_event, key=event.player_id)
-                EVENTS_PUBLISHED.labels(topic=RAW_TOPIC, event_type=event.event_type).inc()
-                accepted += 1
-
-                if topic != RAW_TOPIC:
-                    kafka_client.send_event(topic, kafka_event, key=event.player_id)
-                    EVENTS_PUBLISHED.labels(topic=topic, event_type=event.event_type).inc()
-
+                # Luôn ghi vào raw topic — system of record
+                pending.append((RAW_TOPIC, kafka_event, event.player_id))
+                event_types.append(event.event_type)
                 topics[topic] = topics.get(topic, 0) + 1
+
+                # Ghi thêm vào topic chuyên biệt nếu khác raw
+                if topic != RAW_TOPIC:
+                    pending.append((topic, kafka_event, event.player_id))
 
             except Exception:
                 EVENTS_REJECTED.labels(reason="batch_item_error").inc()
                 rejected += 1
+
+        if pending:
+            sent = kafka_client.send_batch_multi_topic(pending)
+            # Mỗi event sinh ra 1 bản ghi raw + (0..1) bản ghi topic riêng
+            raw_count = sum(1 for t, _, _ in pending if t == RAW_TOPIC)
+            accepted += raw_count
+            for (topic, _, _), et in zip(pending, event_types * 2):
+                EVENTS_PUBLISHED.labels(topic=topic, event_type=et).inc()
+            if sent < len(pending):
+                EVENTS_REJECTED.labels(
+                    reason="batch_publish_partial"
+                ).inc(len(pending) - sent)
 
     except Exception as e:
         logger.error("batch_submit_global_error", error=str(e))

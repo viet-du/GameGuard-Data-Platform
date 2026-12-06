@@ -5,7 +5,7 @@
 
 .PHONY: help up down logs ps build restart clean \
         gen-1m gen-10m gen-100m gen-live ingest bronze silver gold detect airflow \
-        test lint benchmark init-minio setup-kafka
+        test lint benchmark eval-detection diagram init-minio setup-kafka
 
 # Default target
 help:
@@ -36,7 +36,9 @@ help:
 	@echo "  Quality"
 	@echo "    make test        Run pytest on all services"
 	@echo "    make lint        Run ruff/mypy on all services"
-	@echo "    make benchmark   Run performance benchmark suite"
+	@echo "    make benchmark   Run performance benchmark suite (throughput/latency/storage)"
+	@echo "    make eval-detection  Evaluate detection quality (precision/recall/FPR)"
+	@echo "    make diagram     Regenerate end-to-end architecture diagram (SVG + PNG)"
 	@echo ""
 	@echo "  Setup"
 	@echo "    make init-minio  Initialize MinIO buckets"
@@ -132,7 +134,22 @@ lint:
 
 benchmark:
 	@echo "Running benchmark suite..."
-	cd scripts && bash benchmark.sh
+	bash scripts/benchmark.sh --events 10000 --concurrency 20
+
+# ── Evaluation & documentation ───────────────────────────────────────────────
+
+eval-detection:
+	@echo "Evaluating detection quality (precision / recall / FPR)..."
+	python3 scripts/evaluate_detection.py \
+		--players-per-cohort 300 --seed 42 \
+		--json-out reports/detection_eval.json \
+		--markdown-out docs/detection_evaluation.md
+
+diagram:
+	@echo "Regenerating architecture diagram..."
+	python3 scripts/generate_architecture_diagram.py
+	bash scripts/render_diagram_png.sh
+	@echo "✓ image-end-end/end-to-end.svg + end-to-end(artrituech).png"
 
 # ── Live interactive simulator ────────────────────────────────────────────────
 
