@@ -12,8 +12,9 @@ for human investigation.
 > creates investigation cases; it **does not** implement, distribute or teach
 > cheat software. All telemetry is **synthetic**.
 
-📄 **Tài liệu tổng quan đầy đủ (bài toán → từng tool → mục tiêu → test):**
-[`docs/project_overview.md`](docs/project_overview.md)
+📄 **Tài liệu:**
+- [Hướng dẫn sử dụng](docs/user_guide.md) — cài đặt, chạy thử, xử lý cảnh báo, phản hồi lại cho mô hình
+- [Tổng quan dự án](docs/project_overview.md) — bài toán, vai trò từng tool, mục tiêu, test
 
 ---
 
@@ -843,6 +844,8 @@ make gen-live   # 1 match with 1 cheater
 
 ## 19. Quick Start
 
+> **Hướng dẫn chi tiết từng bước:** [`docs/user_guide.md`](docs/user_guide.md)
+
 ```bash
 # 1. Clone & configure
 git clone <repo>
@@ -850,6 +853,7 @@ cd "GameGuard Data Platform"
 cp .env.example .env
 
 # 2. Boot the entire platform
+bash scripts/bootstrap.sh    # tải Spark JAR + tạo bucket/topic + bật service
 make up
 
 # 3. Check health of every service
@@ -872,6 +876,7 @@ make gold
 make detect
 
 # 6. Open the UIs
+#   - Dashboard:      http://localhost:8501   ← Overview / Detection / Alerts
 #   - Airflow:        http://localhost:8080
 #   - Grafana:        http://localhost:3000
 #   - FastAPI docs:   http://localhost:8000/docs
@@ -945,6 +950,8 @@ PHASE I  Production engineering → Tests → Observability → Benchmark → Do
 
 | Topic | File |
 |---|---|
+| **Hướng dẫn sử dụng (bắt đầu → demo → review → feedback)** | [`docs/user_guide.md`](docs/user_guide.md) |
+| **Tổng quan dự án (bài toán → tool → test)** | [`docs/project_overview.md`](docs/project_overview.md) |
 | Architecture & data-flow | [`docs/architecture.md`](docs/architecture.md) |
 | Event taxonomy | [`docs/event_taxonomy.md`](docs/event_taxonomy.md) |
 | Data dictionary (Silver / Gold) | [`docs/data_dictionary.md`](docs/data_dictionary.md) |
@@ -956,7 +963,6 @@ PHASE I  Production engineering → Tests → Observability → Benchmark → Do
 | Benchmark report template | [`docs/benchmark.md`](docs/benchmark.md) |
 | **Implementation roadmap** | [`/PLAN.md`](../PLAN.md) |
 | **Change log** | [`/CHANGELOG.md`](../CHANGELOG.md) |
-| **Tổng quan dự án (bài toán → tool → test)** | [`docs/project_overview.md`](docs/project_overview.md) |
 
 ---
 
