@@ -214,6 +214,64 @@ CREATE INDEX IF NOT EXISTS idx_fc_risk_level ON fact_case(risk_level);
 CREATE INDEX IF NOT EXISTS idx_fc_player_id ON fact_case(player_id);
 
 -- ─────────────────────────────────────────────────────────────────────────────
+-- Alert Table
+-- ─────────────────────────────────────────────────────────────────────────────
+--
+-- Every alert emitted by the detection engine (Isolation Forest + rule +
+-- statistical composite) is recorded here. Rows link back to the
+-- investigation case created via the case-management API so reviewers can
+-- trace alert -> case -> outcome.
+
+CREATE TABLE IF NOT EXISTS fact_alert (
+    alert_id          VARCHAR(128) NOT NULL PRIMARY KEY DEFAULT uuid_generate_v4()::text,
+    case_id           VARCHAR(128),
+    player_id         VARCHAR(64)  NOT NULL,
+    match_id          VARCHAR(64),
+    alert_type        VARCHAR(32)  NOT NULL,
+    severity          VARCHAR(16)  NOT NULL,
+    risk_score        NUMERIC(6,4),
+    model_name        VARCHAR(64),
+    model_version     VARCHAR(32),
+    anomaly_score     NUMERIC(6,4),
+    is_auto_actioned  BOOLEAN      NOT NULL DEFAULT FALSE,
+    action_taken      VARCHAR(64),
+    acknowledged_at   TIMESTAMP,
+    acknowledged_by   VARCHAR(64),
+    created_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
+    details           JSONB        DEFAULT '{}',
+    CONSTRAINT fk_fa_case FOREIGN KEY (case_id) REFERENCES fact_case(case_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fal_created_at ON fact_alert(created_at);
+CREATE INDEX IF NOT EXISTS idx_fal_player_id ON fact_alert(player_id);
+CREATE INDEX IF NOT EXISTS idx_fal_severity ON fact_alert(severity);
+CREATE INDEX IF NOT EXISTS idx_fal_ack ON fact_alert(acknowledged_at);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- ML Feedback Table
+-- ─────────────────────────────────────────────────────────────────────────────
+--
+-- Reviewer decisions from fact_case are distilled into labelled examples
+-- here (label = 'positive' for CONFIRMED_ABNORMAL, 'negative' for
+-- FALSE_POSITIVE). The feature snapshot captured at alert time lets the
+-- Isolation Forest retrain on reviewed cases instead of only on the raw
+-- population.
+
+CREATE TABLE IF NOT EXISTS ml_feedback (
+    feedback_id       VARCHAR(128) NOT NULL PRIMARY KEY DEFAULT uuid_generate_v4()::text,
+    player_id         VARCHAR(64)  NOT NULL,
+    match_id          VARCHAR(64),
+    label            VARCHAR(16)  NOT NULL,
+    review_status    VARCHAR(32)  NOT NULL,
+    reviewer_id       VARCHAR(64),
+    feature_snapshot  JSONB        DEFAULT '{}',
+    created_at       TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mlf_label ON ml_feedback(label);
+CREATE INDEX IF NOT EXISTS idx_mlf_player_id ON ml_feedback(player_id);
+
+-- ─────────────────────────────────────────────────────────────────────────────
 -- DQ Audit Table
 -- ─────────────────────────────────────────────────────────────────────────────
 

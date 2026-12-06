@@ -75,6 +75,11 @@ class KafkaClient:
                     key_serializer=lambda k: k.encode("utf-8") if k else None,
                     linger_ms=10,  # Batch for throughput
                     batch_size=16384,
+                    # Synthetic telemetry can carry large payloads (e.g. a
+                    # match summary with thousands of events). The Kafka
+                    # broker default max.message.bytes is 1 MB, which the
+                    # client must not exceed either.
+                    max_request_size=self.settings.max_request_size,
                 )
                 logger.info(
                     "kafka_producer_connected",

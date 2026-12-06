@@ -104,7 +104,7 @@ gold:
 
 detect:
 	docker compose run --rm detection-engine \
-		python detectors/batch/spark_batch_detect.py
+		python batch/spark_batch_detect.py
 
 airflow:
 	@echo "Airflow UI: http://localhost:8080"
@@ -193,7 +193,48 @@ setup-kafka:
 		--topic game.events.report \
 		--partitions 6 \
 		--replication-factor 1
+	docker compose exec kafka kafka-topics \
+		--bootstrap-server localhost:9092 \
+		--create \
+		--if-not-exists \
+		--topic game.alerts \
+		--partitions 6 \
+		--replication-factor 1
 	@echo "Topics created successfully."
+
+# ── Alerting / ML ─────────────────────────────────────────────────────────────
+
+# Apply schema migrations cho DB da co du lieu (init.sql chi chay lan dau)
+migrate:
+	@echo "Applying alerting-layer schema migrations..."
+	docker compose exec -T postgres psql -U gameguard -d gameguard_gold \
+		< infra/postgres/migrations/002_alerting.sql
+	@echo "✓ Migrations applied."
+
+# Xem nhanh cac canh bao moi nhat trong DB
+alerts:
+	@echo "=== Recent alerts ==="
+	docker compose exec postgres psql -U gameguard -d gameguard_gold -c \
+		"SELECT alert_id, player_id, severity, risk_score, model_name, anomaly_score, action_taken, acknowledged_at, created_at FROM fact_alert ORDER BY created_at DESC LIMIT 20;"
+
+# Thong ke canh bao theo muc do nghiem trong
+alert-stats:
+	@echo "=== Alerts by severity ==="
+	docker compose exec postgres psql -U gameguard -d gameguard_gold -c \
+		"SELECT severity, COUNT(*) AS n, COUNT(*) FILTER (WHERE acknowledged_at IS NULL) AS unacked FROM fact_alert GROUP BY severity ORDER BY n DESC;"
+	@echo "=== Alert topic ==="
+	docker compose exec kafka kafka-console-consumer \
+		--bootstrap-server localhost:9092 --topic game.alerts --from-beginning --max-messages 5 --timeout-ms 5000 || true
+
+# Dong bo phan hoi cua reviewer vao tap nhan ML
+ml-retrain:
+	docker compose run --rm detection-engine python batch/retrain_model.py
+
+# Feedback (nhan reviewer) hien tai
+feedback:
+	@echo "=== ML feedback pool ==="
+	docker compose exec postgres psql -U gameguard -d gameguard_gold -c \
+		"SELECT label, review_status, COUNT(*) AS n FROM ml_feedback GROUP BY label, review_status ORDER BY label, review_status;"
 
 # ── Dev helpers ────────────────────────────────────────────────────────────────
 

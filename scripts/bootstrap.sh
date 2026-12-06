@@ -23,6 +23,14 @@ fi
 
 echo "✓ Docker and Docker Compose found"
 
+# Fetch Spark helper JARs (S3A / Kafka / PostgreSQL).
+# The AWS SDK bundle is >100MB so it is not committed — download it here.
+echo ""
+echo "=== Fetching Spark JARs ==="
+bash "$SCRIPT_DIR/fetch_spark_jars.sh" || {
+    echo "WARNING: Không tải được Spark JARs — pipeline Spark có thể chưa chạy được"
+}
+
 # Start infrastructure services first
 echo ""
 echo "=== Starting infrastructure services ==="

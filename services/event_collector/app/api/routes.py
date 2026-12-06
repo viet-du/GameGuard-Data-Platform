@@ -7,11 +7,11 @@ Provides REST endpoints for event ingestion, batch submission, and health checks
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, status, Body, Header
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.kafka_producer import get_producer
 from gameguard_common.events import EventParser, EVENT_TYPES, GameEventV2
@@ -61,6 +61,20 @@ class EventSubmitRequest(BaseModel):
     game_version: str
     server_id: str
     payload: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("event_time")
+    @classmethod
+    def validate_event_time_not_future(cls, v: datetime) -> datetime:
+        """Từ chối event có event_time vượt quá 1 giờ trong tương lai (trả 422).
+
+        Chuẩn hoá về UTC-aware trước khi so sánh, vì event gửi lên có thể
+        kèm timezone offset ("...Z") còn datetime.utcnow() là naive.
+        """
+        now = datetime.now(timezone.utc)
+        event_time = v if v.tzinfo is not None else v.replace(tzinfo=timezone.utc)
+        if event_time > now + timedelta(hours=1):
+            raise ValueError("event_time cannot be more than 1 hour in the future")
+        return v
 
 
 class EventSubmitResponse(BaseModel):

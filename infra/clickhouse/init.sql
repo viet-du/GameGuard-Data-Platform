@@ -3,6 +3,18 @@
 -- Purpose: Real-time analytics for detection, cases, and pipeline observability
 
 -- ─────────────────────────────────────────────────────────────────────────────
+-- Experimental Object type
+-- ─────────────────────────────────────────────────────────────────────────────
+--
+-- ClickHouse 23.8 marks the Object/JSON data type as experimental and refuses
+-- to create columns of that type unless `allow_experimental_object_type = 1`
+-- is set in the user's profile. We set it via users.d override file
+-- (infra/clickhouse/users.d/00-gameguard-default.xml) which is mounted to
+-- /etc/clickhouse-server/users.d/. The `default` profile is inherited by the
+-- `gameguard` user (auto-created by the entrypoint from env vars), so the
+-- setting applies to every statement in this file.
+
+-- ─────────────────────────────────────────────────────────────────────────────
 -- Database
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE DATABASE IF NOT EXISTS gameguard_olap ENGINE = Atomic;

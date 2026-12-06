@@ -79,6 +79,15 @@ def create_spark_session(app_name: str = "bronze-ingest") -> SparkSession:
     builder = builder.config("spark.sql.shuffle.partitions", "200")
     builder = builder.config("spark.streaming.stopGracefullyOnShutdown", "true")
 
+    # ``spark.driver.memory`` KHÔNG được set ở đây: job chạy qua
+    # ``spark-submit --driver-memory ...`` nên heap driver đã được cấp lúc JVM
+    # khởi động. Gán lại qua builder ở thời điểm này bị bỏ qua và đè lên giá
+    # trị đúng, khiến container vẫn bị OOM-kill dù đã cấp 4g.
+    builder = builder.config(
+        "spark.driver.maxResultSize",
+        os.environ.get("SPARK_DRIVER_MAX_RESULT_SIZE", "512m"),
+    )
+
     return builder.getOrCreate()
 
 

@@ -51,6 +51,10 @@ spark-warehouse/
 metastore_db/
 derby.log
 .ipynb_checkpoints/
+# Spark distribution tải về cục bộ (không commit — dùng scripts/bootstrap)
+infra/spark/spark-*/
+# JAR > 100MB vượt giới hạn GitHub — dùng scripts/fetch_spark_jars.sh để tải
+infra/spark/extra_jars/aws-java-sdk-bundle-*.jar
 
 # Airflow
 airflow.db

@@ -252,7 +252,14 @@ class EventParser:
         Raises:
             ValidationError: If the event fails schema validation
         """
-        schema_version = raw_event.get("schema_version", 2)
+        # Ưu tiên schema_version nếu có; nếu không thì nhận diện v1 theo cấu trúc
+        # (event legacy v1 không có field schema_version, dùng timestamp + data).
+        if "schema_version" in raw_event:
+            schema_version = raw_event["schema_version"]
+        elif "timestamp" in raw_event and "data" in raw_event:
+            schema_version = 1
+        else:
+            schema_version = 2
 
         if schema_version == 1:
             # Parse as v1 and convert to v2

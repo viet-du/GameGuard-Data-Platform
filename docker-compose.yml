@@ -43,6 +43,11 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_LOG_RETENTION_HOURS: 168
       KAFKA_LOG_SEGMENT_BYTES: 1073741824
+      # Synthetic telemetry payloads can exceed the 1 MB default; raise the
+      # broker limits so producers are not rejected.
+      KAFKA_MESSAGE_MAX_BYTES: 10485760
+      KAFKA_REPLICA_FETCH_MAX_BYTES: 10485760
+      KAFKA_MAX_REQUEST_SIZE: 10485760
       CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
     volumes:
       - kafka_data:/var/lib/kafka/data
@@ -79,6 +84,39 @@ services:
     networks:
       - gameguard-net
 
+  kafka-topics-init:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: gameguard-kafka-topics-init
+    # Runs once after the broker is healthy: creates every topic the
+    # platform publishes to, including the alert topic used by the
+    # detection engine to push warnings downstream.
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        create_topic() {
+          /bin/kafka-topics --bootstrap-server kafka:9092 \
+            --create --if-not-exists \
+            --topic "$1" --partitions "$2" --replication-factor 1
+          /bin/kafka-configs --bootstrap-server kafka:9092 \
+            --alter --entity-type topics --entity-name "$1" \
+            --add-config max.message.bytes=10485760 > /dev/null
+          echo "✓ topic $1 ($2 partitions)"
+        }
+        create_topic game.events.raw 12
+        create_topic game.events.combat 12
+        create_topic game.events.session 6
+        create_topic game.events.system 3
+        create_topic game.events.report 3
+        create_topic game.alerts 6
+        echo "All topics ready"
+    networks:
+      - gameguard-net
+
   schema-registry:
     image: confluentinc/cp-schema-registry:7.5.0
     container_name: gameguard-schema-registry
@@ -86,7 +124,10 @@ services:
       kafka:
         condition: service_healthy
     ports:
-      - "8081:8081"
+      # Schema Registry web UI (8080 internal) — host port remapped to 8082
+      # to avoid clashing with other projects' 8081 (e.g. mongo-express).
+      # Internal services reach it via schema-registry:8081 on the network.
+      - "8082:8081"
     environment:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
@@ -160,6 +201,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - ./infra/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./infra/clickhouse/00-gameguard-default.xml:/etc/clickhouse-server/users.d/00-gameguard-default.xml:ro
     ulimits:
       nofile:
         soft: 262144
@@ -210,6 +252,8 @@ services:
       AIRFLOW__CORE__FERNET_KEY: ""
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW_UID: "0"
+    env_file:
+      - .env
     volumes:
       - ./services/orchestration/dags:/opt/airflow/dags:ro
       - ./services/orchestration/tests:/opt/airflow/tests:ro
@@ -239,6 +283,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
     ports:
       - "8080:8080"
     environment:
@@ -251,9 +297,18 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__API__AUTH_MANAGERS: airflow.api.auth.backend.basic_auth
       AIRFLOW_UID: "0"
+    env_file:
+      - .env
     volumes:
       - ./services/orchestration/dags:/opt/airflow/dags:ro
       - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - ./services/orchestration/scripts:/opt/services/orchestration/scripts:ro
+      - ./services:/opt/services:ro
+      - ./shared:/opt/shared:ro
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
+      - .:/workspace:ro
+      - ./infra:/infra:ro
+      - /var/run/docker.sock:/var/run/docker.sock
       - airflow_logs:/opt/airflow/logs
     command: webserver
     healthcheck:
@@ -272,6 +327,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
       airflow-webserver:
         condition: service_healthy
     environment:
@@ -282,9 +339,18 @@ services:
       AIRFLOW__CORE__FERNET_KEY: ""
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW_UID: "0"
+    env_file:
+      - .env
     volumes:
       - ./services/orchestration/dags:/opt/airflow/dags:ro
       - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - ./services/orchestration/scripts:/opt/services/orchestration/scripts:ro
+      - ./services:/opt/services:ro
+      - ./shared:/opt/shared:ro
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
+      - .:/workspace:ro
+      - ./infra:/infra:ro
+      - /var/run/docker.sock:/var/run/docker.sock
       - airflow_logs:/opt/airflow/logs
     command: scheduler
     networks:
@@ -298,6 +364,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
     environment:
       AIRFLOW__CORE__EXECUTOR: CeleryExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://gameguard:gameguard123@postgres:5432/gameguard_gold
@@ -306,11 +374,28 @@ services:
       AIRFLOW__CORE__FERNET_KEY: ""
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW_UID: "0"
+    env_file:
+      - .env
     volumes:
       - ./services/orchestration/dags:/opt/airflow/dags:ro
       - ./services/orchestration/tests:/opt/airflow/tests:ro
+      - ./services/orchestration/scripts:/opt/services/orchestration/scripts:ro
+      - ./services:/opt/services:ro
+      - ./shared:/opt/shared:ro
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
+      - .:/workspace:ro
+      - ./infra:/infra:ro
+      - /var/run/docker.sock:/var/run/docker.sock
       - airflow_logs:/opt/airflow/logs
-    command: celery worker
+    command:
+      - bash
+      - -c
+      - |
+        # The Airflow image ships a stale worker pidfile inside the image
+        # layer. Celery refuses to start when it is present, which would
+        # leave every DAG task stuck in the "queued" state.
+        rm -f /opt/airflow/airflow-worker.pid
+        exec airflow celery worker
     networks:
       - gameguard-net
 
@@ -332,10 +417,23 @@ services:
       SPARK_RPC_ENCRYPTION_ENABLED: "no"
       SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
       SPARK_SSL_ENABLED: "no"
+    # The apache/spark entrypoint only understands the "driver" mode and
+    # ignores SPARK_MODE, so the container would exit immediately. Run the
+    # master in the foreground instead so the container stays alive.
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
     volumes:
       - spark_data:/bitnami/spark
       - ./services:/opt/services:ro
       - ./shared:/opt/shared:ro
+      - ./infra/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
     networks:
       - gameguard-net
 
@@ -355,10 +453,20 @@ services:
       SPARK_RPC_ENCRYPTION_ENABLED: "no"
       SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
       SPARK_SSL_ENABLED: "no"
+    # Same as the master: run the worker in the foreground.
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2G
     volumes:
       - spark_data:/bitnami/spark
       - ./services:/opt/services:ro
       - ./shared:/opt/shared:ro
+      - ./infra/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
     networks:
       - gameguard-net
 
@@ -451,19 +559,36 @@ services:
       context: .
       dockerfile: services/bronze_ingest/Dockerfile
     container_name: gameguard-bronze-ingest
+    # Job chạy dài hạn (Spark Structured Streaming) — phải tự phục hồi
+    # khi JVM driver bị OOM-kill hoặc broker chết giữa chừng.
+    restart: unless-stopped
+    env_file:
+      - ./.env
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_TOPIC: game.events.raw
       MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin
-      MINIO_BUCKET: gameguard-bronze
+      MINIO_BUCKET_BRONZE: gameguard-bronze
       SPARK_MASTER: spark://spark-master:7077
+      # Driver JVM không giới hạn heap sẽ bị kernel OOM-kill (đã quan sát thấy
+      # OOMKilled=true cùng Py4JNetworkError "Answer from Java side is empty").
+      # PYSPARK_SUBMIT_ARGS không dùng được ở đây: image chạy `python jobs/...`
+      # nên spark-submit không có application resource. Giới hạn heap driver
+      # được đặt qua spark.driver.memory trong create_spark_session() của job.
+      SPARK_DRIVER_MEMORY: 3g
+      SPARK_DRIVER_MAX_RESULT_SIZE: 1g
+      SPARK_EXECUTOR_MEMORY: 1g
+      SPARK_EXECUTOR_CORES: "2"
     depends_on:
       kafka:
         condition: service_healthy
       minio:
         condition: service_healthy
+    # Trần bộ nhớ cho cả container (driver JVM + Python + overhead).
+    # Driver heap 1024m + JVM overhead + Python runtime ~ cần hơn 2g thực
+    # tế (đo được 1.99g khi mem_limit=2g và JVM bị cgroup kill).
+    mem_limit: 5g
+    volumes:
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
     networks:
       - gameguard-net
 
@@ -472,16 +597,28 @@ services:
       context: .
       dockerfile: services/silver_transform/Dockerfile
     container_name: gameguard-silver-transform
+    # Silver transform là job một lần (one-shot). Khi hết dữ liệu hoặc lỗi
+    # thì container thoát với code khác 0 để Airflow nhận biết task fail.
+    restart: "no"
+    env_file:
+      - ./.env
     environment:
       MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin
-      BRONZE_BUCKET: gameguard-bronze
-      SILVER_BUCKET: gameguard-silver
+      MINIO_BUCKET_BRONZE: gameguard-bronze
+      MINIO_BUCKET_SILVER: gameguard-silver
       SPARK_MASTER: spark://spark-master:7077
+      # Driver JVM không giới hạn heap sẽ bị kernel OOM-kill (đã quan sát thấy
+      # OOMKilled=true cùng Py4JNetworkError "Answer from Java side is empty").
+      SPARK_DRIVER_MEMORY: 3g
+      SPARK_DRIVER_MAX_RESULT_SIZE: 1g
     depends_on:
       minio:
         condition: service_healthy
+    # Driver heap 1024m + JVM overhead + Python runtime cần hơn 2g thực tế.
+    mem_limit: 5g
+    volumes:
+      - ./.cursor:/debuglogs
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
     networks:
       - gameguard-net
 
@@ -490,23 +627,29 @@ services:
       context: .
       dockerfile: services/gold_model/Dockerfile
     container_name: gameguard-gold-model
+    env_file:
+      - ./.env
     environment:
       MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin
-      SILVER_BUCKET: gameguard-silver
-      GOLD_BUCKET: gameguard-gold
+      MINIO_BUCKET_SILVER: gameguard-silver
+      MINIO_BUCKET_GOLD: gameguard-gold
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: gameguard_gold
+      POSTGRES_DATABASE: gameguard_gold
       POSTGRES_USER: gameguard
       POSTGRES_PASSWORD: gameguard123
       SPARK_MASTER: spark://spark-master:7077
+      SPARK_DRIVER_MEMORY: 3g
+      SPARK_DRIVER_MAX_RESULT_SIZE: 1g
     depends_on:
       minio:
         condition: service_healthy
       postgres:
         condition: service_healthy
+    mem_limit: 5g
+    volumes:
+      - ./.cursor:/debuglogs
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
     networks:
       - gameguard-net
 
@@ -515,20 +658,40 @@ services:
       context: .
       dockerfile: services/detection_engine/Dockerfile
     container_name: gameguard-detection-engine
+    env_file:
+      - ./.env
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_INPUT_TOPIC: game.events.combat
+      KAFKA_TOPIC_EVENTS_COMBAT: game.events.combat
       CLICKHOUSE_HOST: clickhouse
       CLICKHOUSE_PORT: 8123
-      CLICKHOUSE_DB: gameguard_olap
+      CLICKHOUSE_DATABASE: gameguard_olap
       CLICKHOUSE_USER: gameguard
       CLICKHOUSE_PASSWORD: gameguard123
       SPARK_MASTER: spark://spark-master:7077
+      SPARK_DRIVER_MEMORY: 3g
+      SPARK_DRIVER_MAX_RESULT_SIZE: 1g
+    # The image lays the package out as /app/detection_engine/<module>/,
+    # so the entrypoint must include the package prefix.
+    # Chạy qua ``spark-submit`` để ``--driver-memory`` có tác dụng (PySpark
+    # launcher bỏ qua ``spark.driver.memory``).
+    command:
+      - sh
+      - -c
+      - |
+        exec /opt/spark/bin/spark-submit \
+          --driver-memory $${SPARK_DRIVER_MEMORY:-3g} \
+          --conf spark.driver.maxResultSize=$${SPARK_DRIVER_MAX_RESULT_SIZE:-1g} \
+          /app/detection_engine/batch/spark_batch_detect.py
     depends_on:
       kafka:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
+    mem_limit: 5g
+    volumes:
+      - ./.cursor:/debuglogs
+      - ./infra/spark/spark-3.5.8-bin-hadoop3:/opt/spark:ro
     networks:
       - gameguard-net
 
@@ -590,5 +753,40 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+    networks:
+      - gameguard-net
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+    container_name: gameguard-dashboard
+    environment:
+      PG_HOST: postgres
+      PG_PORT: 5432
+      PG_DB: gameguard_gold
+      PG_USER: gameguard
+      PG_PW: gameguard123
+      CH_HOST: clickhouse
+      CH_PORT: 8123
+      CH_DB: gameguard_olap
+      CH_USER: gameguard
+      CH_PW: gameguard123
+      DOCKER_HOST: unix:///var/run/docker.sock
+    ports:
+      - "8501:8501"
+    volumes:
+      # Mount Docker socket so the dashboard can see real container health
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
     networks:
       - gameguard-net

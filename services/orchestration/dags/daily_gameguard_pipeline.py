@@ -19,7 +19,7 @@ All tasks are idempotent and support date-partition backfills.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from airflow import DAG
 from airflow.operators.bash import BashOperator
@@ -32,11 +32,19 @@ from airflow.utils.dates import days_ago
 default_args = {
     "owner": "gameguard",
     "depends_on_past": False,
-    "start_date": days_ago(1),
+    # Ngày bắt đầu cố định để DAG có thể backfill các partition đã có trong
+    # Bronze. Nếu dùng ``days_ago(1)`` thì start_date luôn trượt theo thời gian
+    # và Airflow từ chối trigger cho các ngày trước đó:
+    # "The execution_date [...] should be >= start_date [...]".
+    "start_date": datetime(2026, 10, 1, tzinfo=timezone.utc),
     "email_on_failure": True,
     "email_on_retry": False,
     "retries": 2,
-    "retry_delay": timedelta(minutes=5),
+    # Delay retry dài hơn (10 phút) để container của attempt trước kịp bị
+    # dọn dẹp hoàn toàn. Nếu attempt cũ chưa chết, hai job Spark chạy song
+    # song và cùng vượt trần bộ nhớ của Docker VM -> cả hai đều OOM-kill
+    # (exit 137) và task retry mãi không qua.
+    "retry_delay": timedelta(minutes=10),
     "catchup": True,  # Enable backfill
 }
 
@@ -56,18 +64,60 @@ with DAG(
 
     ingest_manifest = BashOperator(
         task_id="ingest_manifest",
+        # `set -e` là bắt buộc: nếu không, lệnh lỗi (ví dụ "aws: command not
+        # found") chỉ in ra stdout và BashOperator vẫn báo task thành công.
         bash_command="""
+            set -euo pipefail
             echo "Creating ingest manifest for {{ ds }}"
-            # Create manifest of bronze files for this partition
-            aws s3 ls s3://gameguard-bronze/game_events/ingestion_date={{ ds }}/ \
-                --output json > /tmp/manifest_{{ ds }}.json
-            wc -l /tmp/manifest_{{ ds }}.json
+            python - <<'PYEOF'
+import json
+import os
+import sys
+
+import boto3
+from botocore.config import Config
+
+date = "{{ ds }}"
+bucket = os.environ.get("MINIO_BUCKET_BRONZE", "gameguard-bronze")
+prefix = f"game_events/ingestion_date={date}/"
+
+s3 = boto3.client(
+    "s3",
+    endpoint_url=os.environ.get("AWS_ENDPOINT_URL", "http://minio:9000"),
+    aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", "minioadmin"),
+    aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "minioadmin"),
+    region_name=os.environ.get("AWS_DEFAULT_REGION", "us-southeast-1"),
+    config=Config(signature_version="s3v4"),
+)
+
+manifest = []
+try:
+    paginator = s3.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []):
+            manifest.append(
+                {
+                    "key": obj["Key"],
+                    "size": obj["Size"],
+                    "last_modified": obj["LastModified"].isoformat(),
+                }
+            )
+except Exception as exc:
+    print(f"ERROR: failed to list s3://{bucket}/{prefix}: {exc}", file=sys.stderr)
+    raise
+
+out = f"/tmp/manifest_{date}.json"
+with open(out, "w") as fh:
+    json.dump(manifest, fh, indent=2)
+print(f"manifest entries: {len(manifest)} -> {out}")
+PYEOF
         """,
         env={
             "AWS_ACCESS_KEY_ID": os.getenv("AWS_ACCESS_KEY_ID", "minioadmin"),
             "AWS_SECRET_ACCESS_KEY": os.getenv("AWS_SECRET_ACCESS_KEY", "minioadmin"),
-            "AWS_DEFAULT_REGION": os.getenv("AWS_DEFAULT_REGION", "us-east-1"),
+            "AWS_DEFAULT_REGION": os.getenv("AWS_DEFAULT_REGION", "us-southeast-1"),
             "AWS_ENDPOINT_URL": os.getenv("AWS_ENDPOINT_URL", "http://minio:9000"),
+            "MINIO_BUCKET_BRONZE": os.getenv("MINIO_BUCKET_BRONZE", "gameguard-bronze"),
         },
     )
 
@@ -76,6 +126,7 @@ with DAG(
     validate_bronze = BashOperator(
         task_id="validate_bronze",
         bash_command="""
+            set -euo pipefail
             echo "Validating bronze data for {{ ds }}"
             # Run DQ checks on bronze layer
             python /opt/services/bronze_ingest/jobs/validate_bronze.py \
@@ -89,16 +140,10 @@ with DAG(
     bronze_to_silver = BashOperator(
         task_id="bronze_to_silver",
         bash_command="""
+            set -euo pipefail
             echo "Running bronze_to_silver for {{ ds }}"
-            spark-submit \
-                --master {{ var.value.spark_master }} \
-                --deploy-mode client \
-                /opt/services/silver_transform/jobs/bronze_to_silver.py \
-                --date {{ ds }}
+            bash /opt/services/orchestration/scripts/run_silver_transform.sh {{ ds }}
         """,
-        env={
-            "SPARK_MASTER": os.getenv("SPARK_MASTER", "spark://spark-master:7077"),
-        },
     )
 
     # ── Task 4: Silver Quality Checks ────────────────────────────────────────────
@@ -108,45 +153,20 @@ with DAG(
         python_callable=lambda: print("Silver DQ checks would run here"),
     )
 
-    # ── Task 5: Build Daily Features ─────────────────────────────────────────────
-
-    build_daily_features = BashOperator(
-        task_id="build_daily_features",
-        bash_command="""
-            echo "Building daily features for {{ ds }}"
-            spark-submit \
-                --master {{ var.value.spark_master }} \
-                /opt/services/gold_model/jobs/silver_to_gold.py \
-                --step daily_features \
-                --date {{ ds }}
-        """,
-    )
-
-    # ── Task 6: Build Rolling Features ──────────────────────────────────────────
-
-    build_rolling_features = BashOperator(
-        task_id="build_rolling_features",
-        bash_command="""
-            echo "Building rolling features for {{ ds }}"
-            spark-submit \
-                --master {{ var.value.spark_master }} \
-                /opt/services/gold_model/jobs/silver_to_gold.py \
-                --step rolling_features \
-                --date {{ ds }}
-        """,
-    )
-
     # ── Task 7: Build Gold Tables ───────────────────────────────────────────────
+    #
+    # The gold-model container builds every gold table (dim_player, dim_match,
+    # dim_game_version, dim_server, fact_match_player, fact_player_daily,
+    # fact_player_rolling) in a single run, so we collapse the three steps
+    # from the original design into one BashOperator that the DAG executes
+    # serially.
 
     build_gold_tables = BashOperator(
         task_id="build_gold_tables",
         bash_command="""
+            set -euo pipefail
             echo "Building gold tables for {{ ds }}"
-            spark-submit \
-                --master {{ var.value.spark_master }} \
-                /opt/services/gold_model/jobs/silver_to_gold.py \
-                --step gold_tables \
-                --date {{ ds }}
+            bash /opt/services/orchestration/scripts/run_gold_transform.sh {{ ds }}
         """,
     )
 
@@ -155,15 +175,28 @@ with DAG(
     refresh_detection_training_set = BashOperator(
         task_id="refresh_detection_training_set",
         bash_command="""
-            echo "Refreshing detection training set"
-            spark-submit \
-                --master {{ var.value.spark_master }} \
-                /opt/services/detection_engine/batch/spark_batch_detect.py \
-                --date {{ ds }}
+            set -euo pipefail
+            echo "Running detection batch for {{ ds }}"
+            bash /opt/services/orchestration/scripts/run_detection_batch.sh {{ ds }}
         """,
     )
 
-    # ── Task 9: Generate Daily Metrics ──────────────────────────────────────────
+    # ── Task 9: Refresh ML Model / Sync Reviewer Feedback ─────────────────────
+    #
+    # Reads reviewer decisions (CONFIRMED_ABNORMAL / FALSE_POSITIVE) from
+    # fact_case and distils them into labelled examples in ml_feedback so
+    # the Isolation Forest can retrain on reviewed cases.
+
+    refresh_ml_model = BashOperator(
+        task_id="refresh_ml_model",
+        bash_command="""
+            set -euo pipefail
+            echo "Syncing reviewer feedback into ML training set"
+            bash /opt/services/orchestration/scripts/run_ml_retrain.sh
+        """,
+    )
+
+    # ── Task 10: Generate Daily Metrics ──────────────────────────────────────────
 
     generate_daily_metrics = PythonOperator(
         task_id="generate_daily_metrics",
@@ -175,6 +208,7 @@ with DAG(
     publish_report = BashOperator(
         task_id="publish_report",
         bash_command="""
+            set -euo pipefail
             echo "Publishing daily report for {{ ds }}"
             # Generate and publish report
             echo "Report published successfully"
@@ -188,9 +222,9 @@ with DAG(
         >> validate_bronze
         >> bronze_to_silver
         >> silver_quality_checks
-        >> [build_daily_features, build_rolling_features]
         >> build_gold_tables
         >> refresh_detection_training_set
+        >> refresh_ml_model
         >> generate_daily_metrics
         >> publish_report
     )

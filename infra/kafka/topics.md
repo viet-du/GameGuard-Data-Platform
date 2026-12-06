@@ -102,6 +102,51 @@ reported player for efficient joining in the detection engine.
 
 ---
 
+### `game.alerts`
+
+| Property | Value |
+|---|---|
+| Partitions | 6 |
+| Replication Factor | 1 |
+| Retention | 14 days |
+| Cleanup Policy | delete |
+
+**Purpose:** Alert notifications pushed by the detection engine. Every player
+at or above the `REVIEW` risk threshold produces one message here, so
+downstream systems (notification services, live-ops dashboards, external
+integrations) can subscribe without polling the warehouse.
+
+**Partition Key:** `player_id` — all alerts for one player stay ordered.
+
+**Producer:** `detection_engine` (batch detection, via `AlertService`)
+**Consumers:** _(none yet — this is the push channel for downstream systems)_
+
+**Message Shape:**
+
+```json
+{
+  "alert_id": "alert_a1b2c3d4e5f6",
+  "case_id": "case_9f8e7d6c5b4a",
+  "player_id": "P004",
+  "match_id": "M1001",
+  "alert_type": "cheating_suspect",
+  "severity": "HIGH_RISK",
+  "risk_score": 0.9123,
+  "model_name": "isolation_forest",
+  "anomaly_score": 0.8745,
+  "action_taken": "case_created",
+  "detected_at": "2026-11-29T08:41:02.123456",
+  "top_signals": [{"type": "ml", "contribution": 0.131}],
+  "ml_signal": {"model_name": "isolation_forest", "anomaly_score": 0.8745}
+}
+```
+
+> The same alert is also persisted in the `fact_alert` table (Postgres gold
+> warehouse) and linked to the investigation case in `fact_case`. Kafka is the
+> real-time push channel; Postgres is the durable record.
+
+---
+
 ## Topic Routing Logic
 
 The `event_collector` service routes events to specialized topics based on `event_type`:
@@ -159,6 +204,7 @@ The Schema Registry enforces compatibility:
 | `gg-session-tracker` | `game.events.session` | Sessionization |
 | `gg-system-monitor` | `game.events.system` | Technical monitoring |
 | `gg-case-enricher` | `game.events.report` | Case evidence enrichment |
+| _(none yet)_ | `game.alerts` | Alert notification channel |
 
 ---
 

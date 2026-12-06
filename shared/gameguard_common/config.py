@@ -22,22 +22,26 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class KafkaSettings(BaseSettings):
     """Kafka connection and topic configuration."""
-    bootstrap_servers: str = Field(default="localhost:9092", description="Kafka broker address")
+    bootstrap_servers: str = Field(default="kafka:9092", description="Kafka broker address")
     security_protocol: str = Field(default="PLAINTEXT")
     topic_events_raw: str = Field(default="game.events.raw")
     topic_events_combat: str = Field(default="game.events.combat")
     topic_events_session: str = Field(default="game.events.session")
     topic_events_system: str = Field(default="game.events.system")
     topic_events_report: str = Field(default="game.events.report")
+    topic_alerts: str = Field(default="game.alerts")
     consumer_group: str = Field(default="ggConsumerGroup")
     auto_offset_reset: str = Field(default="earliest")
-    schema_registry_url: str = Field(default="http://localhost:8081")
+    schema_registry_url: str = Field(default="http://schema-registry:8081")
+    # The broker default max.message.bytes is 1 MB; synthetic telemetry can
+    # exceed that, so the client limit is raised to match the broker.
+    max_request_size: int = Field(default=10 * 1024 * 1024, ge=1024)
 
 
 class StorageSettings(BaseSettings):
     """S3-compatible object storage (MinIO / R2) configuration."""
-    endpoint: str = Field(default="localhost:9000")
-    console_endpoint: str = Field(default="localhost:9001")
+    endpoint: str = Field(default="minio:9000")
+    console_endpoint: str = Field(default="minio:9001")
     access_key: str = Field(default="minioadmin")
     secret_key: str = Field(default="minioadmin")
     secure: bool = Field(default=False)
@@ -59,7 +63,7 @@ class StorageSettings(BaseSettings):
 
 class PostgresSettings(BaseSettings):
     """PostgreSQL (Gold warehouse) configuration."""
-    host: str = Field(default="localhost")
+    host: str = Field(default="postgres")
     port: int = Field(default=5432)
     database: str = Field(default="gameguard_gold")
     user: str = Field(default="gameguard")
@@ -78,7 +82,7 @@ class PostgresSettings(BaseSettings):
 
 class ClickHouseSettings(BaseSettings):
     """ClickHouse (OLAP) configuration."""
-    host: str = Field(default="localhost")
+    host: str = Field(default="clickhouse")
     port: int = Field(default=8123)
     database: str = Field(default="gameguard_olap")
     user: str = Field(default="gameguard")
@@ -124,10 +128,34 @@ class RiskScoreSettings(BaseSettings):
     weight_behavioral_consistency: float = Field(default=0.20)
     weight_persistence: float = Field(default=0.20)
     weight_contextual_evidence: float = Field(default=0.15)
+    weight_ml_anomaly: float = Field(default=0.15)
 
     score_threshold: float = Field(default=0.75)
     high_risk_threshold: float = Field(default=0.85)
     review_queue_threshold: float = Field(default=0.60)
+
+
+class MLDetectionSettings(BaseSettings):
+    """Machine-learning anomaly detection settings (Isolation Forest)."""
+    model_name: str = Field(default="isolation_forest")
+    contamination: float = Field(default=0.05, ge=0.001, le=0.5)
+    n_estimators: int = Field(default=100, ge=10)
+    random_state: int = Field(default=42)
+    min_training_samples: int = Field(default=20, ge=1)
+    retrain_interval_hours: int = Field(default=24, ge=1)
+    enable_ml_signal: bool = Field(default=True)
+    weight_ml_anomaly: float = Field(default=0.15, ge=0.0, le=1.0)
+
+
+class AlertSettings(BaseSettings):
+    """Alert emission settings (auto case creation + notification channels)."""
+    enabled: bool = Field(default=True)
+    alert_topic: str = Field(default="game.alerts")
+    alert_min_risk_level: str = Field(default="REVIEW")
+    auto_create_case: bool = Field(default=True)
+    case_api_url: str = Field(default="http://case-management:8001")
+    case_api_timeout_sec: int = Field(default=10)
+    kafka_enabled: bool = Field(default=True)
 
 
 class AppSettings(BaseSettings):
@@ -137,6 +165,7 @@ class AppSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        env_nested_delimiter="__",
     )
 
     environment: str = Field(default="development")
@@ -149,6 +178,8 @@ class AppSettings(BaseSettings):
     spark: SparkSettings = Field(default_factory=SparkSettings)
     dq: DataQualitySettings = Field(default_factory=DataQualitySettings)
     risk: RiskScoreSettings = Field(default_factory=RiskScoreSettings)
+    ml: MLDetectionSettings = Field(default_factory=MLDetectionSettings)
+    alert: AlertSettings = Field(default_factory=AlertSettings)
 
     detector_version: str = Field(default="v1.0.0")
     feature_version: str = Field(default="v1.0.0")

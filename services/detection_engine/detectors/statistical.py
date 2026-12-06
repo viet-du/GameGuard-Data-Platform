@@ -77,15 +77,26 @@ class StatisticalDetector:
             StatisticalSignal with detection results
         """
         if len(baseline) < self.min_baseline_size:
-            # Not enough baseline data
+            # Small baseline: fall back to MAD-like behavior instead of zero.
+            # Compute modified z-score with median + MAD (robust to outliers).
+            import statistics
+            med = statistics.median(baseline) if baseline else 0.0
+            deviations = [abs(x - med) for x in baseline] if baseline else [0.0]
+            mad = statistics.median(deviations) if deviations else 0.0
+            if mad == 0:
+                mad = 1e-6
+            modified_z = 0.6745 * (value - med) / mad
+            # Threshold: 3.5 = Iglewicz/Hoaglin recommendation
+            is_anomalous = abs(modified_z) > 3.5
+            # Map modified_z to a pseudo z-score for downstream code compatibility
             return StatisticalSignal(
                 signal_name=signal_name,
                 value=value,
-                baseline_mean=np.mean(baseline) if baseline else 0.0,
+                baseline_mean=med,
                 baseline_std=np.std(baseline) if baseline else 0.0,
-                z_score=0.0,
+                z_score=modified_z,
                 percentile=50.0,
-                is_anomalous=False,
+                is_anomalous=is_anomalous,
                 threshold=self.z_threshold,
                 weight=weight,
             )
@@ -145,15 +156,26 @@ class StatisticalDetector:
             StatisticalSignal with detection results
         """
         if len(baseline) < self.min_baseline_size:
+            # Small baseline: use IQR with k=1.0 (more sensitive for small N)
+            k_eff = 1.0
+            import statistics
+            med = statistics.median(baseline) if baseline else 0.0
+            deviations = sorted([abs(x - med) for x in baseline]) if baseline else [0.0]
+            q1 = deviations[len(deviations) // 4] if deviations else 0.0
+            q3 = deviations[3 * len(deviations) // 4] if deviations else 0.0
+            iqr = q3 - q1
+            lower_bound = q1 - k_eff * iqr
+            upper_bound = q3 + k_eff * iqr
+            value_anomalous = value < lower_bound or value > upper_bound
             return StatisticalSignal(
                 signal_name=signal_name,
                 value=value,
-                baseline_mean=np.mean(baseline) if baseline else 0.0,
-                baseline_std=np.std(baseline) if baseline else 0.0,
+                baseline_mean=med,
+                baseline_std=iqr,
                 z_score=0.0,
                 percentile=50.0,
-                is_anomalous=False,
-                threshold=self.z_threshold,
+                is_anomalous=value_anomalous,
+                threshold=upper_bound,
                 weight=weight,
             )
 

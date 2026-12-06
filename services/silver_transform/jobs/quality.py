@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from pyspark.sql import DataFrame
+from pyspark.sql.types import DoubleType, FloatType
 from pyspark.sql.functions import col, count, isnan, isnull, max as spark_max, min as spark_min
 
 
@@ -92,7 +93,13 @@ def check_completeness(df: DataFrame, required: Iterable[str] = REQUIRED_EVENT_F
         if field_name not in df.columns:
             field_scores[field_name] = 0.0
             continue
-        null_count = df.filter(col(field_name).isNull() | isnan(col(field_name))).count()
+        field_type = df.schema[field_name].dataType
+        # isnan only works on numeric (FLOAT/DOUBLE) types; for timestamps and
+        # other types we only count null values.
+        if isinstance(field_type, (DoubleType, FloatType)):
+            null_count = df.filter(col(field_name).isNull() | isnan(col(field_name))).count()
+        else:
+            null_count = df.filter(col(field_name).isNull()).count()
         field_scores[field_name] = 1.0 - (null_count / total)
     overall = sum(field_scores.values()) / len(field_scores) if field_scores else 1.0
     return CheckResult(
@@ -150,7 +157,11 @@ def check_temporal_consistency(df: DataFrame) -> CheckResult:
 
 def check_freshness(df: DataFrame, sla_seconds: int = 600) -> CheckResult:
     """Latest ingestion_time must be within SLA of now()."""
-    if df.rdd.isEmpty():
+    # Không dùng ``df.rdd.isEmpty()``: ``df.rdd`` sẽ materialize toàn bộ
+    # DataFrame (kể cả các cột binary lớn như ``raw_json``) vào bộ nhớ
+    # executor, gây ``OutOfMemoryError: Java heap space`` khi đọc partition
+    # Bronze lớn. ``df.isEmpty()`` chỉ chạy một job limit(1) rẻ hơn nhiều.
+    if df.isEmpty():
         return CheckResult(
             name="freshness",
             dimension="freshness",

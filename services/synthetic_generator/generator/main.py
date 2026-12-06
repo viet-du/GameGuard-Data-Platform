@@ -192,7 +192,11 @@ def generate_dataset(
             _emit_event(event, kafka_client, kafka_topic)
             stats["events_generated"] += 1
             events_this_second += 1
-            fault_injector.track_event_id(event["event_id"])
+            # A MISSING_FIELD fault may have removed event_id — that is exactly the
+            # kind of defect the downstream pipeline has to survive.
+            event_id = event.get("event_id")
+            if event_id:
+                fault_injector.track_event_id(event_id)
 
         # Match events
         for evt in [
@@ -204,7 +208,11 @@ def generate_dataset(
             _emit_event(event, kafka_client, kafka_topic)
             stats["events_generated"] += 1
             events_this_second += 1
-            fault_injector.track_event_id(event["event_id"])
+            # A MISSING_FIELD fault may have removed event_id — that is exactly the
+            # kind of defect the downstream pipeline has to survive.
+            event_id = event.get("event_id")
+            if event_id:
+                fault_injector.track_event_id(event_id)
 
         # Combat events for the main player
         combat_events = emitter.emit_combat_events(
@@ -216,7 +224,11 @@ def generate_dataset(
             _emit_event(event, kafka_client, kafka_topic)
             stats["events_generated"] += 1
             events_this_second += 1
-            fault_injector.track_event_id(event["event_id"])
+            # A MISSING_FIELD fault may have removed event_id — that is exactly the
+            # kind of defect the downstream pipeline has to survive.
+            event_id = event.get("event_id")
+            if event_id:
+                fault_injector.track_event_id(event_id)
 
         # Movement events (subset)
         movement_events = emitter.emit_movement_events(match, player_id, base_time, count=50)
@@ -226,7 +238,11 @@ def generate_dataset(
             _emit_event(event, kafka_client, kafka_topic)
             stats["events_generated"] += 1
             events_this_second += 1
-            fault_injector.track_event_id(event["event_id"])
+            # A MISSING_FIELD fault may have removed event_id — that is exactly the
+            # kind of defect the downstream pipeline has to survive.
+            event_id = event.get("event_id")
+            if event_id:
+                fault_injector.track_event_id(event_id)
 
         # End events
         for evt in [
@@ -239,7 +255,11 @@ def generate_dataset(
             _emit_event(event, kafka_client, kafka_topic)
             stats["events_generated"] += 1
             events_this_second += 1
-            fault_injector.track_event_id(event["event_id"])
+            # A MISSING_FIELD fault may have removed event_id — that is exactly the
+            # kind of defect the downstream pipeline has to survive.
+            event_id = event.get("event_id")
+            if event_id:
+                fault_injector.track_event_id(event_id)
 
         stats["matches_generated"] += 1
         stats["sessions_generated"] += 1

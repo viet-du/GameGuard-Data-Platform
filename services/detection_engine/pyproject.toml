@@ -4,11 +4,24 @@ version = "0.1.0"
 description = "Anomaly detection engine for game telemetry"
 requires-python = ">=3.11,<4"
 dependencies = [
-    "pyspark>=3.5.0,<3.6",
+    "pyspark==3.5.9",
     "kafka-python-ng>=2.2.0",
     "numpy>=1.26.0",
     "scikit-learn>=1.4.0",
     "python-dotenv>=1.0.0",
+    "psycopg2-binary>=2.9.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "../../shared"]
+testpaths = ["tests"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
 ]
 
 [build-system]

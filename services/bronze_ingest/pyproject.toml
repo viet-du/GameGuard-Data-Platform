@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Bronze layer — Kafka to object storage ingest"
 requires-python = ">=3.11,<4"
 dependencies = [
-    "pyspark>=3.5.0,<3.6",
+    "pyspark==3.5.9",
     "python-dotenv>=1.0.0",
     "kafka-python-ng>=2.2.0",
 ]

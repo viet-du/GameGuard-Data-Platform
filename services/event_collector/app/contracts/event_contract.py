@@ -48,8 +48,10 @@ class GameEventContract(BaseModel):
     @classmethod
     def validate_event_time_not_future(cls, v: datetime) -> datetime:
         """Reject events with event_time more than 1 hour in the future."""
-        from datetime import timedelta
-        if v > datetime.utcnow() + timedelta(hours=1):
+        from datetime import timedelta, timezone
+        now = datetime.now(timezone.utc)
+        event_time = v if v.tzinfo is not None else v.replace(tzinfo=timezone.utc)
+        if event_time > now + timedelta(hours=1):
             raise ValueError("event_time cannot be more than 1 hour in the future")
         return v
 

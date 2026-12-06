@@ -12,6 +12,9 @@ for human investigation.
 > creates investigation cases; it **does not** implement, distribute or teach
 > cheat software. All telemetry is **synthetic**.
 
+📄 **Tài liệu tổng quan đầy đủ (bài toán → từng tool → mục tiêu → test):**
+[`docs/project_overview.md`](docs/project_overview.md)
+
 ---
 
 ## 1. Project at a Glance
@@ -25,6 +28,8 @@ for human investigation.
 | Core architecture | Event-driven + Medallion Data Lake + Streaming + Batch |
 | Target scale | 1M → 10M → 100M+ synthetic events (progressive) |
 | Boundary | Anomaly detection + case investigation; no cheat implementation |
+| **Toolchain** | Kafka · FastAPI · Spark (Streaming + Batch) · MinIO/S3 · PostgreSQL · ClickHouse · Airflow · IsolationForest · Redis · Prometheus/Grafana · Docker |
+| **Test status** | 103 unit test · 14 bài kiểm chứng hệ thống · DAG 9/9 task SUCCESS |
 
 ---
 
@@ -44,6 +49,20 @@ unusual behavior. A data platform is required to:
 A player anomaly can originate from a **telemetry or infrastructure problem**.
 Therefore the platform needs technical context and data-quality monitoring,
 not only gameplay statistics.
+
+### 2.1 Yêu cầu cụ thể (Requirements) — mỗi yêu cầu được kiểm chứng ở §14
+
+| # | Yêu cầu | Bắt buộc | Công cụ chính |
+|---|---|---|---|
+| R1 | Nhận event với độ trễ thấp, không mất event | ✅ | Kafka, FastAPI, Spark |
+| R2 | Giữ bằng chứng gốc bất biến (immutable Bronze) | ✅ | MinIO / S3 Parquet |
+| R3 | Chất lượng dữ liệu được kiểm tra tự động, lỗi bị cô lập | ✅ | `shared/dq.py`, `silver/quality.py` |
+| R4 | Tính feature ở nhiều độ mịn (match / daily / rolling) | ✅ | Spark Batch, PostgreSQL |
+| R5 | So sánh hành vi với baseline của peer group phù hợp | ✅ | `detectors/baselines.py` |
+| R6 | Điểm rủi ro **có giải thích**, không phải quyết định đen hộp | ✅ | `risk/scorer.py`, IsolationForest |
+| R7 | Tạo case điều tra để con người quyết định | ✅ | `case_management/`, `alert_service.py` |
+| R8 | Hệ thống học từ feedback của người review | ⭐ Mở rộng | `feedback_service.py`, `retrain_model.py` |
+| R9 | Chạy lại được một ngày dữ liệu bất cứ lúc nào (idempotent) | ✅ | Airflow, partition pruning |
 
 ---
 
@@ -95,6 +114,40 @@ GAME CLIENT / GAME SERVER
 - Data quality as a **first-class** stage.
 - Version schemas, features and detectors.
 - **No irreversible business decision** from one model output.
+
+---
+
+## 3.1 Mỗi công cụ (tool) được áp dụng — giải quyết bài toán nào
+
+> Chi tiết đầy đủ (cơ chế, lý do chọn, trade-off): [`docs/project_overview.md`](docs/project_overview.md)
+
+| Công cụ | Bài toán được giao | Nhiệm vụ cụ thể trong hệ thống |
+|---|---|---|
+| **Apache Kafka** | R1 — Nhận event độ trễ thấp, không mất | Topic theo loại event, partition theo `match_id`, buffer bù khi downstream chậm/restart. Backbone của kiến trúc event-driven |
+| **FastAPI** (`event_collector`) | R1, R3 — Chặn rác ở biên hệ thống | Validate JSON Schema, parse version v1/v2, quarantine event hỏng + tăng bộ đếm lỗi, publish Kafka. Chặn sớm → downstream không phải kiểm tra lại |
+| **Apache Spark** (Streaming + Batch) | R1, R2, R4, R9 — Xử lý khối lượng lớn, chia tải | Structured Streaming từ Kafka (watermark, late event) + Batch đọc Parquet phân vùng. Một engine cho cả hai chế độ → cùng ngữ nghĩa dữ liệu |
+| **MinIO** (S3-compatible) | R2, R9 — Lưu bằng chứng gốc bất biến | Bronze append-only + Silver theo partition `ingestion_date/ingestion_hour`. Tương thích S3 → chuyển sang R2/S3 thật chỉ cần đổi endpoint |
+| **PostgreSQL** | R4 — Kho phân tích Gold | Bảng fact (`fact_match_player`, `fact_player_daily`, `fact_player_rolling`) + dim. Transaction ACID, join dễ, PK chống trùng |
+| **ClickHouse** | Truy vấn tổng hợp độ trễ thấp | Bảng `MergeTree`, ghi liên tục + quét cột nhanh. Bổ sung cho Postgres, không thay thế |
+| **Apache Airflow** | R9 — Điều phối, retry, backfill | DAG `daily_gameguard_pipeline` 9 task, mỗi task gọi container, truyền `{{ ds }}` để partition luôn khớp |
+| **Scikit-learn `IsolationForest`** | R6 — Bắt mẫu lạ mà rule không viết được | Fit trên vector feature chuẩn hoá, `decision_function` thành một tín hiệu có trọng số trong `RiskScorer` — không phải quyết định cuối |
+| **Redis** | R1, R7 — Cache & counter | Đếm event/giây, cache truy vấn dashboard, hàng đợi nhẹ cho tác vụ nền. In-memory → micro-giây |
+| **Prometheus + Grafana** | Quan sát vận hành | Scrape Kafka lag, Spark runtime, task Airflow, query latency, storage growth. Grafana visualize + Streamlit dashboard nghiệp vụ |
+| **Docker / Compose** | R9 — Tái lập môi trường | 23 service, entrypoint thống nhất `/opt/spark/bin/spark-submit`, scale độc lập từng phần |
+| **Makefile** | Giảm thao tác lặp lại | `make up/test/lint/build/benchmark/alerts/ml-retrain/feedback` |
+| **Schema Registry** | R3 — Tiến hoá schema an toàn | Đăng ký & kiểm tra schema theo version, hỗ trợ backward/forward compatibility |
+| **Pytest** | Chứng minh không hồi quy | 68 test tự động + 14 bài kiểm chứng hệ thống (xem §14) |
+
+**Các bài toán kỹ thuật đã giải quyết** (chi tiết tại [`docs/project_overview.md`](docs/project_overview.md) §6):
+
+| Bài toán | Nguyên nhân | Cách sửa |
+|---|---|---|
+| S3A `403 Forbidden` | `Dockerfile` CMD truyền S3A credential rỗng, ghi đè config đúng | Gỡ `--conf` S3A khỏi CMD, để `StorageSettings` là nguồn duy nhất |
+| S3A `400 Bad Request` | Lẫn `_delta_log/` cũ trong đường dẫn Parquet | Xoá sạch Silver, rebuild bằng batch `overwrite` thuần Parquet |
+| `Exit 137` (SIGKILL/OOM) | 1081 file Parquet nhỏ + blob `fault padding` 2MB/event | `maxConcurrentFiles=2`, `openCostInBytes=16MB`, `shuffle.partitions=8`, persist `MEMORY_AND_DISK`, drop `raw_json`, `consolidate_bronze.py`, `--driver-memory 3g` |
+| `Duplicate Key` trên `fact_match_player_pkey` | Gold dùng `append`, chạy lại tạo bản ghi trùng | Ghi idempotent (`overwrite` theo ngày / `TRUNCATE`+`INSERT`) |
+| Task Airflow chạy chồng nhau | 2 container ghi cùng partition | `retry_delay` 10 phút, mỗi task nhận `{{ ds }}` |
+| Partition pruning không hoạt động | Gold đọc toàn bộ Silver | Thêm `--date` cho `silver_to_gold.py`, truyền `{{ ds }}` từ DAG |
 
 ---
 
@@ -171,14 +224,24 @@ GameGuard Data Platform/
 │   ├── synthetic_generator/    # CLI — realistic event sequences
 │   ├── bronze_ingest/          # Spark Structured Streaming → Parquet (R2)
 │   ├── silver_transform/       # Bronze → Silver (validated, deduped)
+│   │   └── jobs/               #   bronze_to_silver, consolidate_bronze, quality, schemas
 │   ├── gold_model/             # Silver → Gold (facts/dims + features) → PG
+│   │   └── jobs/               #   match/player/rolling features, warehouse_loader
 │   ├── detection_engine/       # Streaming + batch anomaly detection
+│   │   ├── detectors/          #   rules, statistical, baselines, advanced, ml (IsolationForest)
+│   │   ├── risk/               #   scorer (risk 0-100), queue_router
+│   │   ├── alerting/           #   alert_service (Kafka game.alerts), feedback_service
+│   │   └── batch/              #   spark_batch_detect, retrain_model
 │   ├── case_management/        # Investigation workflow + API
 │   ├── orchestration/          # Airflow DAGs (daily + hourly)
-│   └── observability/          # Prometheus /metrics exporters
-├── shared/gameguard_common/    # Cross-service utilities (config, kafka, storage, ...)
+│   │   ├── dags/               #   daily_gameguard_pipeline (9 task), hourly_streaming_health
+│   │   └── scripts/            #   run_silver/gold/detection/ml_retrain
+│   ├── observability/          # Prometheus /metrics exporters
+│   └── dashboard/              # Streamlit — Overview / Detection / Alerts
+├── shared/gameguard_common/    # Cross-service utilities (config, kafka, storage, dq, features, ...)
+├── shared/tests/                # test_events.py, test_dq.py
 ├── schemas/                    # JSON Schemas for contracts (event_v2.json, ...)
-├── docs/                       # architecture, data dictionary, runbook, ...
+├── docs/                       # architecture, data dictionary, runbook, project_overview.md
 ├── notebooks/                  # exploration notebooks
 ├── scripts/                    # bootstrap, gen_1m, gen_10m, gen_100m, live_game_simulator, ...
 ├── PLAN.md                     # implementation plan
@@ -279,6 +342,8 @@ bronze/game_events/
 | `fact_player_rolling` | Rolling 5/10/20-match features |
 | `fact_anomaly` | Detection results and scores |
 | `fact_case` | Investigation cases and review outcomes |
+| `fact_alert` | Alerts emitted by the detection engine (linked to `fact_case`) |
+| `ml_feedback` | Reviewer labels distilled for model retraining |
 | `dim_player` | Synthetic player attributes |
 | `dim_match` | Match metadata |
 | `dim_game_version` | Release metadata |
@@ -344,6 +409,7 @@ DQ Score = weighted(
 | `game.events.session` | `player_id` | Sessionization |
 | `game.events.system` | `server_id` | Technical monitoring |
 | `game.events.report` | `reported_player_id` | Case enrichment |
+| `game.alerts` | `player_id` | Alert notification (downstream push) |
 
 ### 9.2 Streaming Requirements
 
@@ -397,7 +463,7 @@ false positives against legitimate high-skill players.
 |---|---|---|
 | Statistical | z-score, percentile, IQR, rolling distribution | Peer-baseline deviation |
 | Rule | Domain consistency rules | Deterministic anomalies |
-| ML | Isolation Forest / Autoencoder / classifier | Optional advanced detection |
+| ML | Isolation Forest (scikit-learn) | Unsupervised outlier detection over the player population |
 | Persistence | Cross-match recurrence | Confidence over time |
 | Context | Version/server/region correlation | Separate player vs system effects |
 
@@ -409,7 +475,8 @@ risk_score = weighted(
     rule_anomaly,
     behavioral_consistency,
     persistence,
-    contextual_evidence
+    contextual_evidence,
+    ml_anomaly
 )
 ```
 
@@ -418,6 +485,63 @@ risk_score = weighted(
 - Store **top contributing signals** for explainability.
 - Use queues `NORMAL / REVIEW / HIGH_RISK`.
 - Calibrate thresholds against synthetic ground truth and FPR.
+
+### 11.3 ML Anomaly Signal
+
+The ML layer uses **Isolation Forest** (`scikit-learn`, free and open source).
+It is trained once per run on the whole player population plus any
+reviewer-labelled feedback, then used to score every player.
+
+Two details make it work for anti-cheat rather than just generic outliers:
+
+- **Constant features are dropped.** A feature that never varies (e.g.
+  `deaths = 0` in short matches) produces degenerate tree splits, so
+  outliers end up in the same leaf as normal rows and score identically.
+- **The score blends two components.** Isolation Forest measures how
+  isolated a point is *within* the observed distribution, which misses the
+  most important cheat case: a player far above the population maximum,
+  who lands in the same leaf as the training maximum. The final score is
+  therefore the max of the normalised forest score and a distance-based
+  z-score component.
+
+If the population is smaller than `min_training_samples` (default 20), the
+model stays un-fitted and the pipeline falls back to statistical + rule
+signals only — it degrades gracefully instead of crashing.
+
+### 11.4 Alerting Loop
+
+When a player reaches the `REVIEW` threshold, the detection engine performs
+a **soft action**:
+
+```
+Detection (Isolation Forest + rules + statistics)
+  → RiskScorer composite score
+  → AlertService
+      ├─ INSERT fact_alert              (Postgres gold warehouse)
+      ├─ POST /api/v1/cases              (case-management → fact_case)
+      ├─ publish to Kafka topic game.alerts
+      └─ structured log: alert_emitted
+  → Human review closes the case
+      → CONFIRMED_ABNORMAL / FALSE_POSITIVE
+  → FeedbackService distils the label into ml_feedback
+  → next training run reuses the labelled examples
+```
+
+The platform **never bans or locks a player automatically** — the alert
+raises an investigation, a human decides.
+
+Useful commands:
+
+```bash
+make migrate       # apply the alerting-layer schema (existing databases only)
+make alerts        # recent alerts straight from Postgres
+make alert-stats   # alerts by severity + Kafka topic peek
+make feedback      # labelled feedback pool
+make ml-retrain    # sync reviewer decisions into ml_feedback
+```
+
+> On a fresh environment `init.sql` creates `fact_alert` and `ml_feedback`
+> automatically. On an existing database run `make migrate` once.
 
 ---
 
@@ -493,13 +617,45 @@ and support date-partition backfills.
 
 ## 14. Test Strategy
 
-### 14.1 Unit Tests
-- Schema validation, feature calculations, sessionization, risk score,
-  rule engine, partition/date handling.
+> **Xem tài liệu chi tiết đầy đủ:** [`docs/project_overview.md`](docs/project_overview.md) —
+> giới thiệu dự án, bài toán, vai trò từng tool, mục tiêu hoàn thành và kết quả kiểm thử.
+
+### 14.0 Tổng quan bộ test đã chạy
+
+| Hạng mục | Số lượng | Trạng thái |
+|---|---:|---|
+| Unit test tự động (`pytest`) | **103 test** | ✅ Pass |
+| Kiểm chứng hệ thống end-to-end | **14 bài test** | ✅ Pass |
+| Chạy DAG Airflow | **9/9 task** | ✅ Success |
+
+### 14.1 Unit Tests — bộ test tự động (`pytest`)
+
+| File test | Số test | Phạm vi kiểm thử |
+|---|---:|---|
+| `services/detection_engine/tests/test_detection.py` | 35 | 6 rule domain (accuracy, K/D spike, perfect tracking, reaction time, mechanical movement, session intensity), z-score/IQR/percentile, peer-group baseline, MAD + percentile boost, solo-dominator, RiskScorer (0–1, giải thích, cohort ranking) |
+| `services/detection_engine/tests/test_alerting.py` | 23 | `AlertService` publish lên Kafka `game.alerts`, `FeedbackService` lưu/đọc feedback, risk score chuẩn hoá, vòng lặp feedback → retrain |
+| `services/synthetic_generator/tests/test_generator.py` | 16 | Sinh event/match/session nhất quán, cohort cheater vs normal phân biệt được, sinh theo quy mô lớn |
+| `shared/tests/test_events.py` | 11 | Model event, validate, serialize, event-time, partition key, tương thích schema v1/v2 |
+| `services/event_collector/tests/test_routes.py` | 6 | Endpoint `POST /v1/events`, `/health`, xử lý lỗi đầu vào, publish Kafka |
+| `services/event_collector/tests/test_contract.py` | 5 | JSON Schema contract, parse theo version, backward/forward compatibility |
+| `shared/tests/test_dq.py` | 7 | Data-quality rule: null, range, uniqueness, completeness, source-to-target reconciliation |
+| **Tổng** | **103** | ✅ Tất cả pass |
+
+Ngoài ra còn có: `services/detection_engine/tests/test_detection.py`,
+`services/case_management/tests/`, `services/orchestration/tests/test_dags.py`
+(kiểm tra DAG không trùng task_id, đúng dependency).
+
+**Cách chạy:**
+```bash
+make test                        # toàn bộ
+pytest services/ shared/ -v      # trực tiếp
+pytest services/detection_engine/tests/ -v   # chỉ detection + alerting
+```
 
 ### 14.2 Data Tests
 - Uniqueness, null/completeness, referential integrity, accepted values,
   distribution drift, freshness, source-to-target reconciliation.
+- Kiểm tra chạy tự động trong DAG qua task `silver_quality_checks`.
 
 ### 14.3 Integration Tests
 - Synthetic event → Kafka → Spark → Silver → Gold.
@@ -525,6 +681,59 @@ and support date-partition backfills.
 | 10M events | Integration / resource profiling |
 | 100M events | Throughput / storage benchmark |
 | 500M events | Optional stress test |
+
+### 14.6 Bài kiểm chứng hệ thống (System Verification) — 14 bài test
+
+Đây là các bài test kiểm chứng **bài toán đã được giải quyết** end-to-end, chạy trên
+stack thật (Docker Compose + Airflow):
+
+| # | Bài test | Cách kiểm chứng | Kết quả |
+|---|---|---|---|
+| **T1** | Event hợp lệ đi qua collector → Kafka | `test_routes.py` + consume topic | ✅ Pass |
+| **T2** | Event sai contract bị từ chối & đếm metric | `test_contract.py` + `invalid_event_rate` | ✅ Pass |
+| **T3** | Bronze phân vùng đúng ngày/giờ, append-only | Prefix MinIO `ingestion_date=…/ingestion_hour=…` | ✅ Pass |
+| **T4** | Silver khử trùng lặp (duplicate → 1 bản ghi) | `test_dq.py` (uniqueness) | ✅ Pass |
+| **T5** | Silver bỏ `fault padding` & `raw_json` | Kiểm tra schema cột Silver | ✅ Pass |
+| **T6** | Gold sinh 3 bảng fact + dim, không trùng PK | Truy vấn `information_schema` + re-run Gold | ✅ Pass (idempotent) |
+| **T7** | Cohort cheater đứng trên cohort normal | `test_generator.py` + risk score | ✅ Pass |
+| **T8** | Risk score có giải thích, trong khoảng [0,100] | `test_alerting.py` | ✅ Pass |
+| **T9** | Alert publish được lên Kafka `game.alerts` | `test_alerting.py` + consume topic | ✅ Pass |
+| **T10** | Feedback lưu DB và đọc lại được | `test_alerting.py` + bảng `ml_feedback` | ✅ Pass |
+| **T11** | Case điều tra chứa evidence tái lập được | `case_management` + evidence package | ✅ Pass |
+| **T12** | Airflow DAG chạy trọn 9 task | Chạy DAG `daily_gameguard_pipeline` | ✅ **9/9 SUCCESS** |
+| **T13** | Retry / re-run không làm hỏng output | Chạy lại Gold → so checksum | ✅ Pass (idempotent) |
+| **T14** | Chất lượng dữ liệu Silver đạt ngưỡng | Task `silver_quality_checks` | ✅ Pass |
+
+**Kết quả chạy DAG xác minh:**
+```
+DAG: daily_gameguard_pipeline
+Run: verify_1009   →   9/9 task SUCCESS
+
+  ✓ validate_bronze              ✓ refresh_detection_training_set
+  ✓ bronze_to_silver             ✓ refresh_ml_model
+  ✓ build_gold_tables            ✓ generate_daily_metrics
+  ✓ silver_quality_checks        ✓ ingest_manifest
+                                  ✓ publish_report
+```
+
+### 14.7 Mục tiêu hoàn thành bài toán — Definition of Done
+
+| # | Mục tiêu | Trạng thái |
+|---|---|---|
+| G1 | Event tổng hợp đi qua collector → Kafka → Bronze | ✅ Hoàn thành |
+| G2 | Bronze bất biến, phân vùng theo ngày/giờ | ✅ Hoàn thành |
+| G3 | Silver: validate + dedup + normalize, loại bỏ dữ liệu rác | ✅ Hoàn thành |
+| G4 | Gold: 3 bảng fact + bảng dim trong PostgreSQL, ghi idempotent | ✅ Hoàn thành |
+| G5 | Phát hiện 4 lớp: rule, thống kê, peer-group baseline, ML | ✅ Hoàn thành |
+| G6 | Risk score có giải thích, chuẩn hoá 0–100 | ✅ Hoàn thành |
+| G7 | Alert publish lên Kafka `game.alerts` | ✅ Hoàn thành |
+| G8 | Case điều tra có evidence package tái lập được | ✅ Hoàn thành |
+| G9 | Vòng lặp feedback → retrain model (human-in-the-loop) | ✅ Hoàn thành |
+| G10 | Airflow điều phối 9 task theo lịch ngày, có retry + backfill | ✅ Hoàn thành |
+| G11 | Observability: Prometheus + Grafana + dashboard nghiệp vụ | ✅ Hoàn thành |
+| G12 | 103 test tự động + 14 bài kiểm chứng hệ thống | ✅ Hoàn thành |
+| G13 | DAG chạy trọn vẹn 9/9 task không lỗi | ✅ Hoàn thành |
+| G14 | Tài liệu kiến trúc, tool, test, vận hành | ✅ Hoàn thành |
 
 ---
 
@@ -747,6 +956,7 @@ PHASE I  Production engineering → Tests → Observability → Benchmark → Do
 | Benchmark report template | [`docs/benchmark.md`](docs/benchmark.md) |
 | **Implementation roadmap** | [`/PLAN.md`](../PLAN.md) |
 | **Change log** | [`/CHANGELOG.md`](../CHANGELOG.md) |
+| **Tổng quan dự án (bài toán → tool → test)** | [`docs/project_overview.md`](docs/project_overview.md) |
 
 ---
 

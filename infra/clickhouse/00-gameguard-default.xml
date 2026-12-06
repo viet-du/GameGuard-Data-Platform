@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!--
+  Override default profile to enable experimental Object/JSON data type.
+
+  The CH entrypoint script creates the `gameguard` user from env vars
+  (CLICKHOUSE_USER/CLICKHOUSE_PASSWORD) and assigns it to the `default`
+  profile. We extend the `default` profile here so any user inheriting
+  from it (including `gameguard`) gets `allow_experimental_object_type = 1`,
+  which is required for the `JSON` column type used in init.sql.
+-->
+<clickhouse>
+    <profiles>
+        <default>
+            <allow_experimental_object_type>1</allow_experimental_object_type>
+        </default>
+    </profiles>
+</clickhouse>

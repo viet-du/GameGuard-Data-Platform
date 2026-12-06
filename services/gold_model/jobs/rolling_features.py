@@ -25,6 +25,7 @@ from pyspark.sql.functions import (
     avg,
     col,
     count,
+    current_date,
     lit,
     row_number,
     stddev,
@@ -54,10 +55,13 @@ def build_fact_player_rolling(
     if windows is None:
         windows = [5, 10, 20]
 
-    from .match_features import build_fact_match_player
+    from match_features import build_fact_match_player
     match_stats = build_fact_match_player(silver_combat)
 
-    window_by_time = Window.partitionBy("player_id").orderBy("first_event_time")
+    # Use match_id to order matches deterministically (drop first_event_time
+    # because match_features no longer keeps it after aligning to the
+    # warehouse schema).
+    window_by_time = Window.partitionBy("player_id").orderBy("match_id")
     with_seq = match_stats.withColumn(
         "match_sequence", row_number().over(window_by_time)
     )
@@ -99,7 +103,25 @@ def build_fact_player_rolling(
             f"matches_in_window_{window}",
             f"consistency_score_{window}",
         ]
-        results.append(rolling.select(cols).withColumn("window_matches", lit(window)))
+        # Rename to warehouse-aligned columns and add the required rest.
+        per_window = (
+            rolling.select(cols)
+            .withColumnRenamed(f"kills_mean_{window}", "mean_kills")
+            .withColumnRenamed(f"kills_std_{window}", "std_kills")
+            .withColumnRenamed(f"accuracy_mean_{window}", "mean_accuracy")
+            .withColumnRenamed(f"accuracy_std_{window}", "std_accuracy")
+            .withColumnRenamed(f"headshot_rate_mean_{window}", "mean_headshot_rate")
+            .withColumnRenamed(f"consistency_score_{window}", "consistency_score")
+            .withColumnRenamed("match_id", "match_sequence_end")
+            .withColumnRenamed(f"matches_in_window_{window}", "window_matches_actual")
+            .withColumn("median_kills", lit(None).cast("decimal(6,2)"))
+            .withColumn("recent_vs_historical", lit(None).cast("decimal(6,3)"))
+            .withColumn("trend_direction", lit(None).cast("string"))
+            .withColumn("stat_date", current_date())
+            .withColumn("metadata", lit("{}").cast("string"))
+            .withColumn("window_matches", lit(window))
+        )
+        results.append(per_window)
 
     result = reduce(DataFrame.unionAll, results)
     return result
